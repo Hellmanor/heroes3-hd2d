@@ -12,6 +12,8 @@ const Opt OPTS[] = {
 	I(on, "HD picture", "Off: the game's own flat picture (Ctrl+Shift+O switches)", 0, 1, nullptr),
 	I(window_mode, "Display mode", "F4 toggles the framed window. Borderless uses the current desktop resolution.", 0, 3, "Follow HD Mod\0Windowed\0Borderless\0Borderless (taskbar visible)\0"),
 	I(era_hd, "ERA HD graphics", "Use matching artwork from era_hd.pack. Restart the game to apply changes.", 0, 1, nullptr),
+	I(era_4x, "ERA HD 4x creatures and buildings", "Requires ERA HD graphics and era_4x.pack. Restart after changing.", 0, 1, nullptr),
+	I(animation_interp, "World animation", "Adventure objects, heroes, town buildings and battle effects. Leaves the game clock unchanged.", 0, 3, "Off\0" "2x\0" "4x\0Adaptive\0"),
 	I(vsync, "V-sync", nullptr, 0, 1, nullptr),
 	I(ui_text, "Clearer text", "Improves bitmap interface scaling, settings text and creature counts.", 0, 1, nullptr),
 	F(render_scale, "3D resolution", "Relative to the window", .5f, 2),

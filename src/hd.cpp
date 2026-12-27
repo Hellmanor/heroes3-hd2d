@@ -168,7 +168,7 @@ void hd_init()
 }
 
 // ---------------------------------------------------------------- the scene for the ray tracer
-struct Pic { uint32_t mask[H3RT_MASK_W * H3RT_MASK_H / 32], thumb[H3RT_THUMB_W * H3RT_THUMB_H], used, slot; }; // a sprite, small, and its outline
+struct Pic { EraTile tile; uint32_t mask[H3RT_MASK_W * H3RT_MASK_H / 32], thumb[H3RT_THUMB_W * H3RT_THUMB_H], used, slot; }; // a sprite, small, and its outline
 static std::unordered_map<uint32_t, Pic> s_pics; // by atlas place
 static std::vector<uint32_t> s_tile_col;
 static V3 turn(V3 d) { return { d.x * s_eye.yc + d.y * s_eye.ys, d.y * s_eye.yc - d.x * s_eye.ys, d.z }; } // as the camera; back
@@ -179,7 +179,7 @@ static void add_pic(const SprUpload& up) // (has a border of 1)
 {
 	const int w = up.w - 2, h = up.h - 2;
 	if (w <= 0 || h <= 0) return;
-	Pic p = {};
+	Pic p = {}; p.tile = up.tile;
 	auto box = [&](int gx, int gy, int nx, int ny, float out[4]) { // the average of a cell of an nx * ny grid, row 0 at the bottom
 		const int x0 = gx * w / nx, x1 = std::max(x0 + 1, (gx + 1) * w / nx), y0 = (ny - 1 - gy) * h / ny, y1 = std::max(y0 + 1, (ny - gy) * h / ny);
 		float c[3] = {}, a = 0;
@@ -253,7 +253,8 @@ static void build_rt_scene(const World& f, const std::vector<Inst>& in, H3rtTrac
 	for (int i = f.flats; i < f.flats + f.stands; i++) {
 		const Inst& s = in[i];
 		if (f.spr[i].fx & (FX_SOFT | FX_PATH)) continue;
-		const auto it = s_pics.find(pic_key(f.spr[i].u, f.spr[i].v, f.spr[i].layer));
+		const auto& art = f.spr[i];
+        const auto it = s_pics.find(art.baseLayer ? pic_key(art.baseU,art.baseV,art.baseLayer-1) : pic_key(art.u,art.v,art.layer));
 		if (it == s_pics.end()) continue;
 		Pic& p = it->second;
 		if (p.used != frame) {
@@ -381,6 +382,7 @@ void hd_upload(const World& f)
 	bool reset;
 	scene_uploads(up, sh, reset);
 	if (reset || f.town) creature::reset();
+	era4_bind();
 	if (reset) s_pics.clear();
 	for (auto& u : up) add_pic(u), glTextureSubImage3D(t_atlas, 0, u.u, u.v, u.layer, u.w, u.h, 1, GL_RGBA, GL_UNSIGNED_BYTE, u.px.data()); // (alpha is 0 or 1: premultiplied as they are)
 	for (auto& s : sh) s_shapes[s.first] = s.second, glTextureSubImage3D(t_shape, 0, 0, 0, s.first, SHAPE, SHAPE, 1, GL_RGB, GL_UNSIGNED_BYTE, s.second.d);
@@ -583,6 +585,13 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	struct Cloud { V3 p; float d, k; const Vent* v; };
 	std::vector<Cloud> clouds; // out of the volcanoes
 	const int nd = b.flats, nc = b.stands, np = (int)b.spr.size() - nd - nc;
+	// Smooth local emitters in world space before view transforms and light merging.
+	struct GlowHistory { V3 position, color; float radius; double last; };
+	static std::unordered_map<uint32_t, GlowHistory> glowHistory;
+	static uint32_t glowMap;
+	static int glowLevel;
+	if (fight || town || glowMap != b.map->id || glowLevel != b.z || h.lights <= 0) glowHistory.clear();
+	glowMap = b.map->id, glowLevel = b.z;
 	auto light = [&](V3 p, float r, V3 c) {
 		Light l = { to_view(p), r, c };
 		if (l.p.z <= 0) return;
@@ -611,7 +620,33 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		const float W = shaped ? s_shapes[s.shape].w : 32, H = shaped ? s_shapes[s.shape].h : 32;
 		in[i] = { { X, Y, (float)s.ox, (float)s.oy }, { (float)s.w, (float)s.h, W, H }, { (float)s.u, (float)s.v, (float)s.layer, shaped ? (float)s.shape : -1.f }, { mx, my, (float)s.fx, fresh },
 			{ AX, AY, s.scale ? s.scale : 1.f, s.turn }, { (s.line & 255) / 255.f, (s.line >> 8 & 255) / 255.f, (s.line >> 16 & 255) / 255.f, (s.line >> 24) / 255.f } };
-		if ((s.fx & FX_GLOW || (s.fx & FX_LAMP && night > .1f)) && s.emit > 6 && shaped && h.lights > 0) {
+		if (s.baseLayer) {
+            auto& base = in[i].base;
+            base[0] = s.baseU; base[1] = s.baseV; base[2] = s.baseLayer-1; base[3] = 1;
+        }
+        if (era4_loaded()) {
+            auto it = s_pics.find(pic_key(s.u,s.v,s.layer));
+			if (it != s_pics.end()) era4_uv(it->second.tile,in[i].detail);
+		}
+		if (!fight && !town && s.uid && shaped && h.lights > 0 && (s.fx & (FX_GLOW | FX_LAMP))) {
+			const bool fire = (s.fx & FX_GLOW) != 0;
+			const float amp = .88f * std::min(sqrtf(s.emit) / 14.f, 1.5f);
+			const float weight = std::clamp((s.emit - 2.f) / 9.f, 0.f, 1.f);
+			const V3 tint = fire ? V3{ (s.glow & 255) / 255.f, (s.glow >> 8 & 255) / 255.f, (s.glow >> 16 & 255) / 255.f } : V3{ 1.f, .66f, .30f } * night;
+			auto it = glowHistory.find(s.uid);
+			if (it != glowHistory.end() || (weight > 0 && (fire || night > .01f))) {
+				GlowHistory& g = glowHistory[s.uid];
+				const float k = now <= g.last || now - g.last > .35 ? 1.f : 1.f - expf(-dt * 5.f);
+				if (weight > 0) {
+					const V3 pos = ((int)i < nd ? V3{ X + s.ex, Y - s.ey, land_height(land, X + s.ex, Y - s.ey) } : from_view(card_point(land, in[i], s.ex, s.ey, 0))) + V3{ 0, 10, 6 };
+					g.position = g.position + (pos - g.position) * k;
+					g.radius += (80 + 130 * amp - g.radius) * k;
+				}
+				g.color = g.color + (tint * (2.1f * amp * weight) - g.color) * k;
+				g.last = now;
+				if (dot(g.color, g.color) > .0001f) light(g.position, g.radius, g.color);
+			}
+		} else if ((s.fx & FX_GLOW || (s.fx & FX_LAMP && night > .1f)) && s.emit > 6 && shaped && h.lights > 0) {
 			const float amp = std::min(sqrtf(s.emit) / 14.f, 1.5f) * (.88f + .08f * sinf(time * 11 + i) + .04f * sinf(time * 23 + i * 3)) * (fight && !(s.fx & FX_SOFT) ? .55f : 1.f);
 			V3 c = { (s.glow & 255) / 255.f, (s.glow >> 8 & 255) / 255.f, (s.glow >> 16 & 255) / 255.f };
 			if (!(s.fx & FX_GLOW)) c = V3{ 1.f, .66f, .30f } * night;
@@ -651,7 +686,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	std::sort(s_lights.begin(), s_lights.end(), [](const Light& x, const Light& y) { return (x.c.x + x.c.y + x.c.z) * x.r / std::max(x.p.z, 1.f) > (y.c.x + y.c.y + y.c.z) * y.r / std::max(y.p.z, 1.f); });
 	if (s_lights.size() > 48) s_lights.resize(48);
 	if (in.size() * sizeof(Inst) > s_inst_size) glNamedBufferData(s_inst, s_inst_size = in.size() * sizeof(Inst) * 3 / 2, nullptr, GL_STREAM_DRAW);
-	if (!town) creature::begin(b.map->id, fight ? h.creature_interp : 0, dt);
+	if (!town) creature::begin(b.map->id, fight ? h.creature_interp : 0, dt, h.animation_interp);
 	if (fight) { // the farthest first
 		static std::vector<Inst> o;
 		static std::vector<std::pair<float, int>> k;
@@ -663,9 +698,49 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 			o[nd + i] = in[j];
 			// Only the raster copy changes. Game picking and the ray tracer use the original pose.
 			creature::pose(b.spr[j], o[nd + i], b.t, now, t_atlas);
+			if (g_test && o[nd+i].c[2] < -42) LOGONCE("Battle effect interpolated, uid %x", b.spr[j].uid);
+			if (g_test && o[nd+i].c[2] < 0 && o[nd+i].c[2] >= -42) LOGONCE("Stack interpolated, uid %x", b.spr[j].uid);
 		}
 		if (!o.empty()) glNamedBufferSubData(s_inst, 0, o.size() * sizeof(Inst), o.data());
-	} else if (!in.empty()) glNamedBufferSubData(s_inst, 0, in.size() * sizeof(Inst), in.data());
+	} else if (!in.empty()) {
+		static std::vector<Inst> raster;
+		if (!town && h.animation_interp) {
+			raster = in;
+			// Give roaming stacks first access to the finite pose cache on crowded maps.
+			for (int pass = 0; pass < 2; ++pass) for (int i = 0; i < nd + nc; ++i) {
+				if ((b.spr[i].type == 54) != (pass == 0)) continue;
+				const Spr* source = nullptr;
+                creature::pose(b.spr[i], raster[i], b.t, now, t_atlas, &source);
+                if (source) {
+                    auto prev = s_pics.find(pic_key(source->u, source->v, source->layer));
+                    auto& uv = raster[i].previous;
+                    if (prev != s_pics.end()) {
+                        float x = uv[4], y = uv[5];
+                        era4_uv(prev->second.tile, uv);
+                        uv[4] += x; uv[5] += y;
+                        if (g_test && uv[2] > 0) { LOGONCE("Map: paired 4x animation frames"); }
+                    }
+                }
+                // A held pose references the preceding atlas crop. Resolve its detail
+                // again so an atlas repack cannot leave stale texture coordinates.
+                auto& pose = raster[i];
+                if (era4_loaded() && pose.c[2] >= 0 && pose.detail[2] == 0 && b.spr[i].adventure) {
+                    auto prev = s_pics.find(pic_key((int)pose.c[0], (int)pose.c[1], (int)pose.c[2]));
+                    if (prev != s_pics.end()) era4_uv(prev->second.tile, pose.detail);
+                }
+                if (g_test && pose.c[2] < 0 && pose.detail[6] > 0) {
+                    static int tested = 0;
+                    if (!(tested & (1 << h.animation_interp))) {
+                        tested |= 1 << h.animation_interp;
+                        logf("Map detail retained mode %d", h.animation_interp);
+                    }
+                }
+				if (g_test && pass == 0 && raster[i].c[2] < 0) LOGONCE("Map creature interpolated, uid %x", b.spr[i].uid);
+			}
+			if (g_test) for (int i = 0; i < nd + nc; ++i) if (raster[i].c[2] < 0) { LOGONCE("World sprite interpolated, uid %x", b.spr[i].uid); break; }
+			glNamedBufferSubData(s_inst, 0, raster.size() * sizeof(Inst), raster.data());
+		} else glNamedBufferSubData(s_inst, 0, in.size() * sizeof(Inst), in.data());
+	}
 	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, s_inst);
 	if (!town) compose(b);
 
@@ -868,7 +943,11 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 			const int x = (int)(s.a[0] + s.a[2] + s.b[0] * (k % 3) / 2) / 4, y = (int)(s.e[1] + s.b[1] * (k / 3 - .5f) / 3) / 4;
 			near_ = x >= 0 && y >= 0 && x < land.sw && y < land.sh && land.shore[(size_t)y * land.sw + x] > -2;
 		}
-		if (near_) wet.push_back(s);
+		if (near_) {
+			wet.push_back(s);
+			// Reuse the same cached pose for its reflection.
+			creature::pose(b.spr[i], wet.back(), b.t, now, t_atlas);
+		}
 	}
 	glDisable(GL_DEPTH_TEST);
 	target(t_mirror, std::max(1, sw / 2), std::max(1, sh / 2), { GL_RGBA16F });
@@ -925,7 +1004,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		tr.temporal = .12f;
 		const V3 upv = dir_view({ 0, 0, 1 });
 		tr.up[0] = upv.x, tr.up[1] = upv.y, tr.up[2] = upv.z;
-		
+
 		memcpy(tr.sky_horizon, &skyh, 12), memcpy(tr.sky_zenith, &skyz, 12), tr.sky_zenith[3] = std::min(all, 1.f);
 	prof("rt inputs");
 		town ? build_rt_town(b, tr) : build_rt_scene(b, in, tr);

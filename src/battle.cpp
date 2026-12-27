@@ -144,7 +144,14 @@ template <class F> static const Pic* picture(int cx, int cy, int w, int h, int k
 		const int P = 3, W = x1 - x0 + 1 + 2 * P, H = y1 - y0 + 1 + 2 * P; // (room for an outline)
 		out.assign((size_t)W * H, 0), solid.assign((size_t)W * H, 0);
 		for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) if (const uint32_t c = b[(size_t)y * w + x]) out[(size_t)(y - y0 + P) * W + x - x0 + P] = c, solid[(size_t)(y - y0 + P) * W + x - x0 + P] = c >> 24 > 127;
-		p.i = atlas_add(out.data(), W, H), p.gen = g_atlas_gen, p.x = cx + x0 - P, p.y = cy + y0 - P;
+		auto tile = art.tile(cx + x0 - P, cy + y0 - P);
+		// Native HotA frames have already been decoded by the game, including
+		// custom DEF formats. Keep ERA precedence per animation group and frame.
+		if (era4_loaded() && art.name && art.width == 450 && art.height == 400 && !tile.id) {
+			tile.id = -1;
+			if (g_test) logf("4x native: %.12s %d/%d", art.name, art.group, art.frame);
+		}
+		p.i = atlas_add(out.data(), W, H, tile), p.gen = g_atlas_gen, p.x = cx + x0 - P, p.y = cy + y0 - P;
 		const int bottom = kind == K_STAND || kind == K_SOFT ? std::max(p.y + H, foot + 28) : p.y + H;
 		p.below = bottom - (p.y + H);
 		p.shape = depth_of(solid, W, H, p.below, bottom - foot, kind);
