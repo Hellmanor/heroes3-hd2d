@@ -744,6 +744,7 @@ void town_picture(std::vector<uint32_t>& px, int w, int h)
 	auto at_ = [&](int x, int y) { x += sx, y += sy; return x >= 0 && y >= 0 && x < w && y < h ? px[(size_t)y * w + x] & 0xffffff : 0u; };
 	float dim = 1;
 	s_panel = { (w - W) / 2, h - H, W, H };
+	if (!whole) record_panel(sx, sy, W, H, s_panel.x, s_panel.y);
 	if (over.empty() || was.size() != (size_t)W * H) { was.resize((size_t)W * H); for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) was[(size_t)y * W + x] = at_(x, y); }
 	else { // the game darkens what is behind some of its windows: as much as the panel
 		float a = 0, b = 0;

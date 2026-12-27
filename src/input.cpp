@@ -60,6 +60,14 @@ static bool s_launcher_full;
 static int s_borderless = 2;
 constexpr UINT fullCommand = 0x9c49, borderCommand = 0xd320, workCommand = 0xd321;
 
+static void menu_label(HMENU menu, UINT id, const wchar_t* caption)
+{
+	MENUITEMINFOW info = { sizeof info };
+	info.fMask = MIIM_STRING;
+	info.dwTypeData = const_cast<wchar_t*>(caption);
+	SetMenuItemInfoW(menu, id, FALSE, &info);
+}
+
 // HD Mod rebuilds the menu when leaving fullscreen. Find View by its command,
 // so the position and system code page of the localised label do not matter.
 static void display_menu(HWND window)
@@ -69,11 +77,14 @@ static void display_menu(HWND window)
 	for (int i = 0; i < GetMenuItemCount(bar); ++i) {
 		HMENU view = GetSubMenu(bar, i);
 		if (!view) continue;
+		if (g_polish && GetMenuState(view, 40140, MF_BYCOMMAND) != (UINT)-1)
+			menu_label(view, 40140, L"&Wyj\u015bcie");
 		if (GetMenuState(view, fullCommand, MF_BYCOMMAND) == (UINT)-1) continue;
+		if (g_polish) menu_label(view, fullCommand, L"Pe\u0142ny ekran\tF4");
 		if (GetMenuState(view, borderCommand, MF_BYCOMMAND) == (UINT)-1)
-			AppendMenuW(view, MF_STRING, borderCommand, L"Borderless window");
+			AppendMenuW(view, MF_STRING, borderCommand, g_polish ? L"Okno bez ramek" : L"Borderless window");
 		if (GetMenuState(view, workCommand, MF_BYCOMMAND) == (UINT)-1)
-			AppendMenuW(view, MF_STRING, workCommand, L"Borderless window with taskbar");
+			AppendMenuW(view, MF_STRING, workCommand, g_polish ? L"Okno bez ramek z paskiem zada\u0144" : L"Borderless window with taskbar");
 	}
 }
 void request_window_mode() // Reconfigure only on the owning thread, outside the menu lock.
@@ -169,6 +180,13 @@ static bool over_map(HWND h, LPARAM l, bool screen)
 }
 static LRESULT CALLBACK message(HWND h, UINT m, WPARAM w, LPARAM l)
 {
+	if (g_test && m == WM_APP + 431) {
+		HKL layouts[16];
+		int count = GetKeyboardLayoutList(16, layouts);
+		for (int i = 0; i < count; ++i)
+			if (LOWORD(layouts[i]) == 0x415) ActivateKeyboardLayout(layouts[i], 0);
+		return LOWORD(GetKeyboardLayout(0));
+	}
 	if (s_switch && m == s_switch) {
 		if (cfg.window_mode >= 2) s_borderless = cfg.window_mode;
 		full_screen(cfg.window_mode ? cfg.window_mode >= 2 : s_launcher_full);
@@ -199,7 +217,9 @@ static LRESULT CALLBACK message(HWND h, UINT m, WPARAM w, LPARAM l)
 	if (s_known && FULL && (m == WM_DISPLAYCHANGE || (m == WM_SETTINGCHANGE && w == SPI_SETWORKAREA && cfg.window_mode == 3))) full_screen(true);
 	const bool mouse = m >= WM_MOUSEFIRST && m <= WM_MOUSELAST;
 	if (mouse && m != WM_MOUSEWHEEL) { const POINT p = s_at = to_game({ (short)LOWORD(l), (short)HIWORD(l) }); l = MAKELPARAM(p.x, p.y); } // from here on in the game's pixels
-	if (m == WM_KEYDOWN && w == 'O' && GetKeyState(VK_CONTROL) < 0 && !(l >> 30 & 1)) {
+	extern void campaignInput(UINT,LPARAM&);
+    if (!g_menu) campaignInput(m,l);
+    if (m == WM_KEYDOWN && w == 'O' && GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0 && !(l >> 30 & 1)) {
 		if (GetKeyState(VK_SHIFT) < 0) cfg.on = !cfg.on, config_save(); // (the map changes when the game next draws it)
 		else menu_open(!g_menu);
 		return 0;

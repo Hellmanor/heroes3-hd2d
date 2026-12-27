@@ -4,6 +4,7 @@
 #include <algorithm>
 
 Config cfg;
+bool g_polish;
 #define I(k, label, help, lo, hi, items) { #k, label, help, lo, hi, &Config::k, nullptr, items }
 #define F(k, label, help, lo, hi) { #k, label, help, lo, hi, nullptr, &Config::k, nullptr }
 #define H(label) { nullptr, label, nullptr, 0, 0, nullptr, nullptr, nullptr }
@@ -12,6 +13,7 @@ const Opt OPTS[] = {
 	I(on, "HD picture", "Off: the game's own flat picture (Ctrl+Shift+O switches)", 0, 1, nullptr),
 	I(window_mode, "Display mode", "F4 toggles the framed window. Borderless uses the current desktop resolution.", 0, 3, "Follow HD Mod\0Windowed\0Borderless\0Borderless (taskbar visible)\0"),
 	I(era_hd, "ERA HD graphics", "Use matching artwork from era_hd.pack. Restart the game to apply changes.", 0, 1, nullptr),
+	I(truetype, "TrueType game text", "Draw matching game letters at display resolution using Windows Georgia. Artwork keeps its original lettering.", 0, 1, nullptr),
 	I(vsync, "V-sync", nullptr, 0, 1, nullptr),
 	I(ui_text, "Clearer text", "Improves bitmap interface scaling, settings text and creature counts.", 0, 1, nullptr),
 	F(render_scale, "3D resolution", "Relative to the window", .5f, 2),
@@ -125,6 +127,8 @@ bool config_set(const char* key, float v)
 static std::string ini() { return g_own + "h3hd.ini"; }
 void config_load()
 {
+	g_polish = GetPrivateProfileIntA("Global Settings", "Language", 0, (g_dir + "HotA_Settings.ini").c_str()) == 2;
+	if (g_polish) logf("Polish HotA localization, Windows-1250");
 	FILE* f = fopen(ini().c_str(), "r");
 	if (!f) { // first start: at 4K the upscaler earns its keep, below that the native picture is sharper
 		DEVMODEA m = { };

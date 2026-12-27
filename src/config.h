@@ -1,6 +1,7 @@
 // Settings: h3hd.ini (menu.cpp reads, writes and shows them).
 #pragma once
 struct Config {
+	int truetype = 0;
 	int window_mode = 0;
 	int era_hd = 0;
 	int on = 1;               // off: the game's own picture
@@ -42,7 +43,25 @@ struct Config {
 	int nr_style = 2, nr_preset = 2, nr_scale = 69;
 	int debug = 0;
 };
+inline void graphicsPreset(Config& c, int level) {
+    if (level < 0 || level > 4) return;
+    c.on = c.battle = c.town = level != 0;
+    c.ui_text = c.truetype = level != 0;
+    c.smooth = level >= 2;
+    c.creature_interp = level >= 2 ? 3 : 0;
+    c.taa = level >= 2;
+    c.shadows = level < 2 ? 0 : 2;
+    c.rt = c.rt_shadows = c.rt_ao = level >= 3;
+    c.rt_scale = level == 4 ? 1.f : .5f;
+    c.rt_rays = level == 4 ? 4 : 2;
+    c.town_sway = level < 2 ? 0.f : level == 2 ? .35f : 1.f;
+    c.town_life = c.town_smoke = level < 2 ? 0.f : level == 2 ? .65f : 1.f;
+    c.bloom = level < 2 ? 0.f : level == 2 ? .25f : .5f;
+    c.haze = level < 2 ? 0.f : level == 2 ? .6f : 1.5f;
+    c.dof = level >= 3 ? .2f : 0.f;
+}
 extern Config cfg;
+extern bool g_polish;
 
 struct Opt { const char *key, *label, *help; float lo, hi; int Config::*i; float Config::*f; const char* items; }; // key null: a heading
 extern const Opt OPTS[];

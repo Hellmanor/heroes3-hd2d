@@ -144,6 +144,23 @@ static std::string command(char* line)
 		held = 0, post(r ? WM_RBUTTONUP : WM_LBUTTONUP, 0);
 		return "ok";
 	}
+	if (o == "altgr") {
+		const auto layout = SendMessageA(g_hwnd, WM_APP + 431, 0, 0);
+		for (const char* q = a; *q; ++q) {
+			const UINT vk = (unsigned char)*q & ~32u;
+			if (vk < 'A' || vk > 'Z') return "invalid key";
+			s_down[VK_MENU] = s_down[VK_RMENU] = s_down[VK_CONTROL] = s_down[VK_LCONTROL] = true;
+			s_down[VK_SHIFT] = s_down[VK_LSHIFT] = vk == *q;
+			s_down[vk] = true;
+			const LPARAM l = 1 | MapVirtualKeyA(vk, 0) << 16;
+			PostMessageA(g_hwnd, WM_KEYDOWN, vk, l);
+			Sleep(100);
+			PostMessageA(g_hwnd, WM_KEYUP, vk, l | 0xc0000000);
+			memset(s_down, 0, sizeof s_down);
+			Sleep(60);
+		}
+		return std::to_string(layout);
+	}
 	if (o == "tab") { // Alt+Tab to another program and, with 0, back; b: minimized, as an exclusive full screen is
 		const bool go = atoi(a) != 0, mini = atoi(b) != 0;
 		if (go) PostMessageA(g_hwnd, WM_SYSKEYDOWN, VK_MENU, 0x20380001), Sleep(40);
@@ -239,6 +256,26 @@ static std::string command(char* line)
 		return out;
 	}
 	if (o == "menu") { menu_open(!g_menu); return "ok"; }
+	if (o == "viewmenu") {
+		HMENU bar = GetMenu(g_hwnd);
+		if (bar && !strcmp(a, "open")) {
+			SendMessageA(g_hwnd, WM_INITMENU, (WPARAM)bar, 0);
+			bar = GetMenu(g_hwnd);
+		}
+		std::string result;
+		for (int i = 0; i < GetMenuItemCount(bar); ++i) {
+			HMENU view = GetSubMenu(bar, i);
+			if (!view) continue;
+			for (int j = 0; j < GetMenuItemCount(view); ++j) {
+				wchar_t label[128] = {};
+				char utf8[512] = {};
+				GetMenuStringW(view, j, label, 128, MF_BYPOSITION);
+				WideCharToMultiByte(CP_UTF8, 0, label, -1, utf8, sizeof utf8, nullptr, nullptr);
+				result += std::to_string(GetMenuItemID(view,j)) + " " + utf8 + " | ";
+			}
+		}
+		return result.empty() ? "none" : result;
+	}
 	if (o == "def") { sprintf(out, "%p", ((void*(__fastcall*)(const char*))0x55c9c0)(a)); return out; } // loads a sprite
 	if (o == "defdump") { // defdump NAME FILE: its first group, drawn by the game: width, height, frames; every frame on black, on yellow
 		char* d = ((char*(__fastcall*)(const char*))0x55c9c0)(a);
@@ -422,6 +459,11 @@ static BOOL WINAPI t_setpos(int, int) { return TRUE; }
 static BOOL WINAPI t_getpos(POINT* p) { *p = s_mouse; if (g_hwnd) *p = window_mouse(), ClientToScreen(g_hwnd, p); return TRUE; }
 static HWND WINAPI t_fore() { return s_away ? GetDesktopWindow() : g_hwnd; }
 static SHORT WINAPI t_key(int vk) { return s_down[vk & 255] ? (SHORT)0x8001 : 0; }
+static BOOL WINAPI t_keyboard(PBYTE state)
+{
+	for (int i = 0; i < 256; ++i) state[i] = s_down[i] ? 0x80 : 0;
+	return TRUE;
+}
 static int WINAPI t_box(HWND, LPCSTR t, LPCSTR c, UINT type) { logf("MESSAGE BOX: %s: %s", c ? c : "", t ? t : ""); return (type & 15) >= MB_YESNOCANCEL && (type & 15) <= MB_YESNO ? IDNO : IDOK; }
 static int WINAPI t_boxw(HWND, LPCWSTR t, LPCWSTR c, UINT type) { logf("MESSAGE BOX: %ls: %ls", c ? c : L"", t ? t : L""); return (type & 15) >= MB_YESNOCANCEL && (type & 15) <= MB_YESNO ? IDNO : IDOK; }
 static HINSTANCE WINAPI t_shell(HWND, LPCSTR, LPCSTR f, LPCSTR, LPCSTR, INT) { logf("not opened: %s", f ? f : ""); return (HINSTANCE)33; }
@@ -476,6 +518,7 @@ static void test_init()
 	replace("user32", "GetForegroundWindow", t_fore);
 	replace("user32", "GetAsyncKeyState", t_key);
 	replace("user32", "GetKeyState", t_key);
+	replace("user32", "GetKeyboardState", t_keyboard);
 	replace("user32", "MessageBoxA", t_box);
 	replace("user32", "MessageBoxW", t_boxw);
 	replace("shell32", "ShellExecuteA", t_shell);

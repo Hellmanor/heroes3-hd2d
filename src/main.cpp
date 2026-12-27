@@ -80,8 +80,10 @@ struct Surf : IDirectDrawSurface7 {
 			static bool begun;
 			g_game_w = o->w, g_game_h = o->h;
 			if (!begun && g_hwnd) begun = true, config_load(), input_init(record_init()), gfx_start(); // (all mods are in place by now)
-			record_picture((uint32_t*)o->px, o->w, o->h, o->pitch);
-			if (g_test) g_tests->frame((uint32_t*)o->px, o->w, o->h);
+			extern const uint32_t* campaignScreen(const uint32_t*,int,int);
+            auto display=campaignScreen((uint32_t*)o->px,o->w,o->h);
+            record_picture(display, o->w, o->h, o->pitch);
+			if (g_test) g_tests->frame((uint32_t*)display, o->w, o->h);
 		}
 		return DD_OK;
 	}
