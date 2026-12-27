@@ -7,6 +7,8 @@
 static H3rtShared* s_sh;
 static HANDLE s_map, s_go, s_ack, s_proc;
 static bool s_dead;
+static bool retried;
+static ULONGLONG retryAt;
 static std::string s_status = "Off";
 static uint32_t s_frame;
 static int s_asked; // the last rt_get
@@ -216,11 +218,36 @@ static bool import_images()
 	return true;
 }
 
+static void helper_lost(const char* why)
+{
+	die(why);
+	SetEvent(s_go);
+	if (!retried) {
+		retryAt = GetTickCount64() + 3000;
+		s_status = "GPU helper stopped, waiting to retry";
+	}
+}
+
 bool rt_ready(int w, int h, int ow, int oh, int fw, int fh)
 {
+	if (retryAt) {
+		// The named mapping and events must outlive the old helper and be
+		// released before start() creates a fresh fence and request sequence.
+		if (GetTickCount64() < retryAt || WaitForSingleObject(s_proc, 0) != WAIT_OBJECT_0) return false;
+		retryAt = 0;
+		retried = true;
+		UnmapViewOfFile(s_sh);
+		s_sh = nullptr;
+		for (HANDLE hnd : {s_map, s_go, s_ack, s_proc}) CloseHandle(hnd);
+		s_map = s_go = s_ack = s_proc = nullptr;
+		s_frame = 0;
+		s_dead = false;
+		CopyFileA((g_dir + "h3rt.log").c_str(), (g_dir + "h3rt-previous.log").c_str(), FALSE);
+		logf("h3rt: restarting helper once after failure");
+	}
 	if (s_dead || !start()) return false;
 	if (s_proc && WaitForSingleObject(s_proc, 0) == WAIT_OBJECT_0) {
-		die("Stopped: the helper exited (see h3rt.log)");
+		helper_lost("Stopped: the helper exited (see h3rt.log)");
 		return false;
 	}
 	if ((int)s_sh->req_w != w || (int)s_sh->req_h != h || (int)s_sh->req_out_w != ow || (int)s_sh->req_out_h != oh || (int)s_sh->req_fx_w != fw || (int)s_sh->req_fx_h != fh) { // new size: ask
@@ -274,7 +301,7 @@ static bool finish(uint32_t n, int from, int to)
 		if (WaitForSingleObject(s_ack, 250) == WAIT_TIMEOUT && ((waited += 250) >= 60000 || WaitForSingleObject(s_proc, 0) == WAIT_OBJECT_0))
 			break;
 	if (s_sh->acked != n) {
-		die("Stopped: the helper stopped answering (see h3rt.log)");
+		helper_lost("Stopped: the helper stopped answering (see h3rt.log)");
 		return false;
 	}
 	GLuint64 v = 2ull * n;

@@ -17,6 +17,7 @@ const Opt OPTS[] = {
 	F(render_scale, "3D resolution", "Relative to the window", .5f, 2),
 	I(dlss, "Upscaling", "NVIDIA DLSS (RTX cards) or AMD FSR; the button above gets their files", 0, 5, "Off\0Native\0Quality\0Balanced\0Performance\0Ultra performance\0"),
 	I(upscaler, "Upscaler", "Automatic: DLSS if it can run, else FSR", 0, 2, "Automatic\0NVIDIA DLSS\0AMD FSR\0"),
+	F(nr_stability, "Flicker reduction", "Stabilize neural detail on steady surfaces. Zero bypasses the filter.", 0, 1),
 	I(dlss5, "DLSS 5 neural rendering", "Unofficial; needs your own copy of NVIDIA's nvngx_dlssnr.dll", 0, 1, nullptr),
 	I(taa, "Anti-aliasing (TAA)", "When upscaling is off or missing", 0, 1, nullptr),
 	F(sharpen, "Sharpening", nullptr, 0, 1),
