@@ -123,7 +123,7 @@ uniform sampler2D u_mirror; // them, upside down (CARD_VS)
 uniform vec3 u_up;       // world up, view space
 uniform vec3 u_skyh, u_skyz; // the level's sky: horizon, zenith
 uniform vec3 u_tint;     // the sea's colour
-uniform sampler2D u_fog;   // what isn't explored: a tile a texel, 1 outside the map; g: the same, spread wide
+uniform sampler2D u_fog;   // FOG_FS
 uniform sampler2D u_noise; // 256 x 256, tileable
 uniform vec4 u_stars; // density, brightness, twinkle, motion
 uniform vec4 u_cloud;      // the clouds over it: height (below 0: none, it's black), brightness, time, how tall a pixel of an object is
@@ -136,6 +136,7 @@ uniform vec3 u_sunc;       // the sun's colour
 uniform vec4 u_day;        // the sun, the sky, both together (1, 1, 1 by day), the sun's share
 uniform sampler2D u_emit;  // what shines by itself
 uniform sampler2D u_smoke; // SMOKE_FS
+uniform vec3 u_part;      // how far its pixels are shifted this time (0..1 of one), how many of ours one of them is wide
 out vec4 o;
 const vec2 POISSON[12] = vec2[](vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696, 0.457), vec2(-0.203, 0.621),
 	vec2(0.962, -0.195), vec2(0.473, -0.480), vec2(0.519, 0.767), vec2(0.185, -0.893), vec2(0.507, 0.064),
@@ -158,14 +159,7 @@ float sunShadow(vec3 p, vec3 n, float tag, float z)
 	return mix(lit, 1.0, smoothstep(u_shadowp.z, u_shadowp.w, z));
 }
 // The unexplored land lies under smoke (SMOKE_FS); under it, a point is hidden by this much.
-vec2 fogAt(vec2 p) // smooth between the tiles
-{
-	vec2 sz = u_pitch.zw, t = p / 32.0, i = floor(t - 0.5) + 0.5, f = t - i;
-	vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
-	vec2 w3 = f * f * f / 6.0, w2 = 1.0 - w0 - w1 - w3, g0 = w0 + w1, g1 = w2 + w3;
-	vec2 a = (i - 1.0 + w1 / g0) / sz, b = (i + 1.0 + w3 / g1) / sz;
-	return (textureLod(u_fog, a, 0.0).rg * g0.x + textureLod(u_fog, vec2(b.x, a.y), 0.0).rg * g1.x) * g0.y + (textureLod(u_fog, vec2(a.x, b.y), 0.0).rg * g0.x + textureLod(u_fog, b, 0.0).rg * g1.x) * g1.y;
-}
+vec2 fogAt(vec2 p) { return textureLod(u_fog, (p / 32.0 + 2.0) / (u_pitch.zw + 4.0), 0.0).rg; }
 float cloudNoise(vec2 p, float t) { return textureLod(u_noise, p / 1700.0 + t * vec2(0.0016, 0.0007), 0.0).r * 0.7 + textureLod(u_noise, p / 610.0 - t * vec2(0.0024, -0.0019), 0.0).g * 0.3; }
 vec3 skyAt(vec3 d)
 {
@@ -357,12 +351,12 @@ void main()
 		}
 	}
 	c = mix(c, u_cloud.x < -1.5 ? starField(u_eye.xy + rel.xy * (u_eye.z / max(-rel.z, 1.0))) : u_cloud.x < 0.0 ? vec3(0.0) : mix(vec3(0.045, 0.056, 0.088), vec3(0.150, 0.162, 0.205), smoothstep(6.0, 40.0, wp.z)) * u_cloud.y * u_day.z, hidden);
-	vec4 smoke = vec4(0.0); // from half resolution, of the neighbours as far away as this
-	vec2 hp = gl_FragCoord.xy * 0.5 - 0.5, hf = fract(hp);
+	vec4 smoke = vec4(0.0); // it's drawn smaller; of the neighbours as far away as this
+	vec2 hp = gl_FragCoord.xy / u_part.z - 0.5 - u_part.xy, hf = fract(hp);
 	float hw = 0.0, zs = depthAt(u_depth, ivec2(gl_FragCoord.xy));
 	for (int i = 0; i < 4; i++) {
 		ivec2 k = ivec2(i & 1, i >> 1), q = clamp(ivec2(floor(hp)) + k, ivec2(0), textureSize(u_smoke, 0) - 1);
-		float zn = texelFetch(u_depth, q * 2, 0).r;
+		float zn = texelFetch(u_depth, ivec2((vec2(q) + 0.5 + u_part.xy) * u_part.z), 0).r;
 		float w = (k.x == 0 ? 1.0 - hf.x : hf.x) * (k.y == 0 ? 1.0 - hf.y : hf.y) * (0.002 + smoothstep(48.0, 12.0, abs(zn - zs))) + 1e-5;
 		smoke += texelFetch(u_smoke, q, 0) * w, hw += w;
 	}
@@ -387,7 +381,22 @@ void main()
 }
 )";
 
-// The smoke over what isn't explored: a volume, marched at half resolution. Its billows drift, roll over themselves and
+// What isn't explored (r; g: the same, spread wide), smooth between the tiles: 4 x 4 texels each, and 2 tiles more around the map.
+// Drawn when it changes: the smoke asks for it at every step.
+static const char* FOG_FS = R"(
+uniform sampler2D u_fog; // a tile a texel, 1 outside the map
+out vec2 o;
+void main()
+{
+	vec2 sz = vec2(textureSize(u_fog, 0)), t = gl_FragCoord.xy / 4.0 - 2.0, i = floor(t - 0.5) + 0.5, f = t - i;
+	vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+	vec2 w3 = f * f * f / 6.0, w2 = 1.0 - w0 - w1 - w3, g0 = w0 + w1, g1 = w2 + w3;
+	vec2 a = (i - 1.0 + w1 / g0) / sz, b = (i + 1.0 + w3 / g1) / sz;
+	o = (textureLod(u_fog, a, 0.0).rg * g0.x + textureLod(u_fog, vec2(b.x, a.y), 0.0).rg * g1.x) * g0.y + (textureLod(u_fog, vec2(a.x, b.y), 0.0).rg * g0.x + textureLod(u_fog, b, 0.0).rg * g1.x) * g1.y;
+}
+)";
+
+// The smoke over what isn't explored: a volume, marched at a lower resolution (u_part). Its billows drift, roll over themselves and
 // change shape; the sun shines into it, fires near its edge light it from inside. rgb: its light, a: what shows through.
 static const char* SMOKE_FS = R"(
 uniform sampler2D u_depth, u_fog, u_noise;
@@ -397,36 +406,19 @@ uniform vec4 u_eye, u_pitch; // position; sin, cos, map size (tiles)
 uniform vec4 u_sunw;       // toward the sun (world), strength
 uniform vec3 u_sunc, u_ambient;
 uniform float u_all;       // day: 1, night: 0
+uniform float u_flat, u_time; // how much height a picture shows as a step north; the light pass's clock
+uniform vec3 u_part;       // how far its pixels are shifted this time (0..1 of one), how many of the picture's one is wide
 uniform int u_nlights;
 uniform vec4 u_lpos[48], u_lcol[48];
 out vec4 o;
-vec2 fogAt(vec2 p) // smooth between the tiles
+vec2 fogAt(vec2 p) { return textureLod(u_fog, (p / 32.0 + 2.0) / (u_pitch.zw + 4.0), 0.0).rg; }
+float cloudNoise_(vec2 p) { return textureLod(u_noise, p / 1700.0 + u_time * vec2(0.0016, 0.0007), 0.0).r * 0.7 + textureLod(u_noise, p / 610.0 - u_time * vec2(0.0024, -0.0019), 0.0).g * 0.3; } // (as in LIGHT_FS)
+// The smoke's body at a point that has drifted there (w: along with the wind, z: over the ground); top: how high it goes there
+float body(vec3 w, vec2 f, out float top)
 {
-	vec2 sz = u_pitch.zw, t = p / 32.0, i = floor(t - 0.5) + 0.5, f = t - i;
-	vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
-	vec2 w3 = f * f * f / 6.0, w2 = 1.0 - w0 - w1 - w3, g0 = w0 + w1, g1 = w2 + w3;
-	vec2 a = (i - 1.0 + w1 / g0) / sz, b = (i + 1.0 + w3 / g1) / sz;
-	return (textureLod(u_fog, a, 0.0).rg * g0.x + textureLod(u_fog, vec2(b.x, a.y), 0.0).rg * g1.x) * g0.y + (textureLod(u_fog, vec2(a.x, b.y), 0.0).rg * g0.x + textureLod(u_fog, b, 0.0).rg * g1.x) * g1.y;
-}
-float cloudNoise_(vec2 p) { return textureLod(u_noise, p / 1700.0 + u_cloud.z * vec2(0.0016, 0.0007), 0.0).r * 0.7 + textureLod(u_noise, p / 610.0 - u_cloud.z * vec2(0.0024, -0.0019), 0.0).g * 0.3; }
-float smokeAt(vec3 q, bool fine)
-{
-	vec2 f = fine ? fogAt(q.xy) : textureLod(u_fog, q.xy / 32.0 / u_pitch.zw, 0.0).rg;
-	if (f.g < 0.03) return 0.0;
-	float t = u_cloud.z;
-	vec2 sw = textureLod(u_noise, q.xy / 1500.0 + t * vec2(0.0021, -0.0013), 0.0).rg - 0.5; // slow eddies
-	vec3 w = q + vec3(sw * 210.0, 0.0);
-	w.xy += t * vec2(11.0, 5.0) * (0.6 + q.z * 0.011); // the wind, stronger higher up: it rolls over
-	float n = textureLod(u_vol, vec3(w.xy / 460.0, q.z / 330.0 - t * 0.021), 0.0).r;
-	float top = 8.0 + u_cloud.x * 1.75 * smoothstep(0.05, 0.95, f.g) * (0.18 + 1.05 * n);
-	if (q.z > top) return 0.0;
-	float d = smoothstep(0.30, 0.72, f.r + (n - 0.5) * 0.7) * smoothstep(top, top * 0.45, q.z);
-	if (fine && d > 0.0) { // its edges fray
-		float e = textureLod(u_vol, vec3((w.xy + sw.yx * 60.0) / 150.0 - t * vec2(0.018, 0.0), q.z / 120.0 - t * 0.055), 0.0).g;
-		float g = textureLod(u_vol, vec3((w.yx + sw * 90.0) / 61.0, q.z / 55.0 - t * 0.09), 0.0).g;
-		d = max(d - (e * 0.65 + g * 0.35) * 0.62 * (1.25 - d), 0.0) * 1.5;
-	}
-	return d;
+	float n = textureLod(u_vol, vec3(w.xy / 460.0, w.z / 330.0 - u_cloud.z * 0.021), 0.0).r;
+	top = 8.0 + u_cloud.x * 1.75 * smoothstep(0.05, 0.95, f.g) * (0.18 + 1.05 * n);
+	return w.z > top ? 0.0 : smoothstep(0.30, 0.72, f.r + (n - 0.5) * 0.7) * smoothstep(top, top * 0.45, w.z);
 }
 
 // The clouds out of the volcanoes: balls that leave the crater, rise, slow down and grow, with billows on them which grow along
@@ -523,28 +515,45 @@ void fog(float z, vec3 dir)
 	if (dir.z > -1.0) return;
 	float t0 = clamp((high - u_eye.z) / dir.z, 0.0, 1.0), t1 = z > 0.0 ? 1.0 : 1e9;
 	float low = (-6.0 - u_eye.z) / dir.z;
-	if (z > 0.0 && t1 < low) t1 = mix(t1, low, smoothstep(0.90, 0.99, fogAt((u_eye.xyz + dir).xy).r)); // (nobody sees that ground: no seam where the map ends)
+	if (z > 0.0 && t1 < low) { // what the light pass hides is all smoke: no seam where the map ends, no black treetops and mountains
+		vec3 g = u_eye.xyz + dir;
+		vec2 dz = texelFetch(u_depth, ivec2((gl_FragCoord.xy + u_part.xy) * u_part.z), 0).rg, flat_ = vec2(g.x, g.y - (dz.g > 1.5 && dz.g < 3.5 ? max(g.z, 0.0) / u_flat : 0.0));
+		t1 = dz.r <= 0.0 ? low : mix(t1, low, smoothstep(0.40, 0.72, max(fogAt(flat_).r, fogAt(g.xy).r) + (cloudNoise_(flat_) - 0.5) * 0.45));
+	}
 	t1 = min(t1, low);
 	if (t1 <= t0) return;
 	vec3 a = u_eye.xyz + dir * t0, b = u_eye.xyz + dir * t1;
 	float near_ = 0.0;
-	for (int i = 0; i < 4; i++) near_ += textureLod(u_fog, mix(a.xy, b.xy, float(i) / 3.0) / 32.0 / u_pitch.zw, 0.0).g;
+	for (int i = 0; i < 4; i++) near_ += fogAt(mix(a.xy, b.xy, float(i) / 3.0)).g;
 	if (near_ < 0.03) return;
-	const int N = 26;
-	float len = distance(a, b), st = len / float(N), T = 1.0, j = ign(gl_FragCoord.xy + u_cloud.w * 5.588238);
-	vec3 S = vec3(0.0), mid = vec3(0.0);
-	float mw = 0.0, mu = dot(normalize(dir), u_sunw.xyz);
-	float phase = 0.75 + 0.9 * pow(max(mu, 0.0), 4.0);
-	for (int i = 0; i < N && T > 0.015; i++) {
-		vec3 q = mix(a, b, (float(i) + j) / float(N));
-		float d = smokeAt(q, true);
-		if (d < 0.004) continue;
-		float od = 0.0;
-		od += smokeAt(q + u_sunw.xyz * 9.0, false) * 14.0, od += smokeAt(q + u_sunw.xyz * 27.0, false) * 24.0, od += smokeAt(q + u_sunw.xyz * 62.0, false) * 42.0;
-		float lit = exp(-od * 0.034) * (1.0 - 0.55 * exp(-d * 5.0)), up = clamp(q.z / max(u_cloud.x * 1.25, 1.0), 0.0, 1.0);
-		vec3 c = mix(vec3(0.030, 0.040, 0.068), vec3(0.175, 0.205, 0.270), up * up * 0.75 + 0.25 * up) + u_sunc * 0.46 * lit * phase * (0.18 + 0.82 * up) * min(u_sunw.w, 1.2);
-		float k = 1.0 - exp(-d * st * 0.075);
-		S += T * k * c, mid += T * k * q, mw += T * k, T *= 1.0 - k;
+	const int N = 30;
+	float len = distance(a, b), st = max(len / 24.0, 5.0), s = st * ign(gl_FragCoord.xy + u_cloud.w * 5.588238), T = 1.0, t = u_cloud.z, lit = 0.0;
+	vec3 n = dir / length(dir), S = vec3(0.0), mid = vec3(0.0);
+	float mw = 0.0, phase = 0.75 + 0.9 * pow(max(dot(n, u_sunw.xyz), 0.0), 4.0);
+	// The wind: the layers lean to and fro, so it rolls over. They must never slide apart for good, or every puff ends as a streak.
+	const vec2 WIND = vec2(11.0, 5.0);
+	vec2 lean = WIND * 0.011 * (4.0 * sin(t * 0.11) + 2.5 * sin(t * 0.047));
+	vec3 sun = vec3(u_sunw.xy + lean * u_sunw.z, u_sunw.z);
+	for (int i = 0; i < N && s < len && T > 0.02; i++) {
+		vec3 q = a + n * s;
+		vec2 f = fogAt(q.xy);
+		if (f.g < 0.03) { s += st * 2.0; continue; }
+		vec2 sw = textureLod(u_noise, q.xy / 1500.0 + t * vec2(0.0021, -0.0013), 0.0).rg - 0.5; // slow eddies
+		vec3 w = vec3(q.xy + sw * 210.0 + WIND * t * 1.1 + lean * q.z, q.z);
+		float top, d = body(w, f, top);
+		if (d <= 0.0) { s += max(st, (q.z - top) * 0.5 / -n.z); continue; } // the air above it
+		// its edges fray (behind enough smoke nobody sees how)
+		float e = textureLod(u_vol, vec3((w.xy + sw.yx * 60.0) / 150.0 - t * vec2(0.018, 0.0), q.z / 120.0 - t * 0.055), 0.0).g;
+		float g = T > 0.35 ? textureLod(u_vol, vec3((w.yx + sw * 90.0) / 61.0, q.z / 55.0 - t * 0.09), 0.0).g : 0.45;
+		d = max(d - (e * 0.65 + g * 0.35) * 0.62 * (1.25 - d), 0.0) * 1.5;
+		if (d >= 0.004) {
+			if (T > 0.3 || lit == 0.0) { float x; lit = exp(-(body(w + sun * 14.0, f, x) * 30.0 + body(w + sun * 50.0, f, x) * 50.0) * 0.034); }
+			float up = clamp(q.z / max(u_cloud.x * 1.25, 1.0), 0.0, 1.0), k = 1.0 - exp(-d * st * 0.075);
+			vec3 c = mix(vec3(0.030, 0.040, 0.068), vec3(0.175, 0.205, 0.270), up * up * 0.75 + 0.25 * up) + u_sunc * 0.46 * lit * (1.0 - 0.55 * exp(-d * 5.0)) * phase * (0.18 + 0.82 * up) * min(u_sunw.w, 1.2);
+			S += T * k * c, mid += T * k * q, mw += T * k, T *= 1.0 - k;
+			st *= 1.1;
+		}
+		s += st;
 	}
 	S *= u_cloud.y * mix(u_ambient, vec3(1.0), 0.25) * u_all;
 	if (mw > 0.01) { // fires
@@ -561,8 +570,8 @@ void fog(float z, vec3 dir)
 void main()
 {
 	o = vec4(0.0, 0.0, 0.0, 1.0);
-	float z = depthAt(u_depth, ivec2(gl_FragCoord.xy) * 2);
-	vec3 p = viewPos(v_uv, z > 0.0 ? z : 9000.0);
+	float z = depthAt(u_depth, ivec2((gl_FragCoord.xy + u_part.xy) * u_part.z));
+	vec3 p = viewPos(v_uv + u_part.xy / u_game.zw, z > 0.0 ? z : 9000.0);
 	vec3 dir = turn(vec3(p.x, -p.y * u_pitch.x - p.z * u_pitch.y, p.y * u_pitch.y - p.z * u_pitch.x), -u_eye.w);
 	if (u_cloud.x >= 0.0) fog(z, dir);
 	if (u_nvents > 0) vents(dir, z > 0.0);

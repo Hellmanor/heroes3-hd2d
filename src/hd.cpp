@@ -22,14 +22,14 @@ static V3 norm(V3 a) { float l = sqrtf(dot(a, a)); return l > 0 ? a * (1 / l) : 
 
 // ---------------------------------------------------------------- state
 static GLuint p_compose, p_ground, p_gshadow, p_sea, p_card, p_cshadow, p_ao, p_blur, p_light, p_shaft, p_down, p_up, p_tone, p_taa, p_sharp,
-	p_battle, p_grass, p_guide, p_fxg, p_focus, p_dof, p_dofmix, p_smoke;
+	p_battle, p_grass, p_guide, p_fxg, p_focus, p_dof, p_dofmix, p_smoke, p_fogs;
 static GLuint s_vao, s_inst, s_inst_wet, s_shadow_sampler, s_nodepth_fbo;
 static size_t s_inst_size;
 static GLuint t_hgt[2], t_shore[2], t_cell, t_tiles, t_paint, t_hexes, t_fog, t_noise, t_vol, t_atlas, t_shape;
 static uint32_t s_map;
 static int s_mapw, s_maph, s_level = -1;
 static struct { GLuint fbo, tex[2]; int w, h, x, y; uint32_t key; } s_comp; // the game's tiles in sight put together
-static Target t_scene, t_mirror, t_shadow, t_ao, t_ao2, t_smoke, t_hdr, t_shaft, t_ldr, t_hist[2], t_out, t_guide, t_fx, t_dlss, t_focus[2], t_dofh, t_dof, t_bloom[6];
+static Target t_scene, t_mirror, t_shadow, t_ao, t_ao2, t_fogs, t_smoke, t_hdr, t_shaft, t_ldr, t_hist[2], t_out, t_guide, t_fx, t_dlss, t_focus[2], t_dofh, t_dof, t_bloom[6];
 static int s_hist, s_focus, s_fno;
 static bool s_hist_valid, s_focus_valid, s_prev_valid, s_shadow_ok;
 static Camera s_cam;
@@ -153,7 +153,7 @@ void hd_init()
 	p_ao = program("ao", AO_FS), p_blur = program("blur", BLUR_FS), p_light = program("light", LIGHT_FS), p_shaft = program("shafts", SHAFT_FS);
 	p_down = program("bloom down", DOWN_FS), p_up = program("bloom up", UP_FS), p_tone = program("tone", TONE_FS), p_sharp = program("sharpen", SHARP_FS);
 	p_taa = program("taa", std::string(REPROJ) + TAA_FS), p_guide = program("guides", std::string(REPROJ) + GUIDE_FS), p_fxg = program("trace inputs", FXG_FS);
-	p_focus = program("focus", FOCUS_FS), p_dof = program("depth of field", DOF_FS), p_dofmix = program("depth of field mix", DOFMIX_FS), p_smoke = program("smoke", SMOKE_FS);
+	p_focus = program("focus", FOCUS_FS), p_dof = program("depth of field", DOF_FS), p_dofmix = program("depth of field mix", DOFMIX_FS), p_smoke = program("smoke", SMOKE_FS), p_fogs = program("fog of war", FOG_FS);
 	glCreateVertexArrays(1, &s_vao);
 	glCreateBuffers(1, &s_inst), glCreateBuffers(1, &s_inst_wet);
 	glCreateSamplers(1, &s_shadow_sampler);
@@ -341,19 +341,19 @@ static void build_rt_town(const World& f, H3rtTrace& t)
 static void blur_fog(const std::vector<float>& f, int w, int h, std::vector<float>& o) // spread over about 4 tiles; 1 outside
 {
 	const int R = 3;
-	std::vector<float> a = f;
+	o = f;
+	std::vector<float> l(std::max(w, h) + 2 * R + 1, 1.f);
+	auto line = [&](float* p, int n, int step) {
+		for (int i = 0; i < n; i++) l[R + i] = p[i * step];
+		std::fill(l.begin() + R + n, l.begin() + n + 2 * R + 1, 1.f);
+		float s = 0;
+		for (int i = 0; i < 2 * R; i++) s += l[i];
+		for (int i = 0; i < n; i++) s += l[i + 2 * R], p[i * step] = s / (2 * R + 1), s -= l[i];
+	};
 	for (int pass = 0; pass < 2; pass++) {
-		o.assign(f.size(), 0);
-		for (int y = 0; y < h; y++)
-			for (int x = 0; x < w; x++) for (int k = -R; k <= R; k++) o[(size_t)y * w + x] += x + k < 0 || x + k >= w ? 1 : a[(size_t)y * w + x + k];
-		a.assign(f.size(), 0);
-		for (int y = 0; y < h; y++)
-			for (int x = 0; x < w; x++) {
-				for (int k = -R; k <= R; k++) a[(size_t)y * w + x] += y + k < 0 || y + k >= h ? 2 * R + 1.f : o[(size_t)(y + k) * w + x];
-				a[(size_t)y * w + x] /= (2 * R + 1) * (2 * R + 1);
-			}
+		for (int y = 0; y < h; y++) line(&o[(size_t)y * w], w, 1);
+		for (int x = 0; x < w; x++) line(&o[x], h, w);
 	}
-	o.swap(a);
 }
 static void upload_fog(float dt)
 {
@@ -368,6 +368,9 @@ static void upload_fog(float dt)
 	for (size_t i = 0; i < s_fog.size(); i++) px[i * 2] = (uint8_t)(s_fog[i] * 255 + .5f), px[i * 2 + 1] = (uint8_t)(std::clamp(wide[i], 0.f, 1.f) * 255 + .5f);
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 	glTextureSubImage2D(t_fog, 0, 0, 0, s_mapw, s_maph, GL_RG, GL_UNSIGNED_BYTE, px.data());
+	target(t_fogs, (s_mapw + 4) * 4, (s_maph + 4) * 4, { GL_RG16F });
+	bind_target(t_fogs), glUseProgram(p_fogs), glBindTextureUnit(0, t_fog), glDisable(GL_DEPTH_TEST), glDisable(GL_BLEND);
+	fs_pass();
 }
 
 void hd_upload(const World& f)
@@ -966,16 +969,19 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	};
 	static double drift;
 	drift = fmod(drift + dt * std::max(h.cloud_speed, 0.f), 36000.);
-	target(t_smoke, aw, ah, { GL_RGBA16F });
+	const int part = 3, mw = std::max(1, sw / part), mh = std::max(1, sh / part);
+	const float shx = h.taa || dlss ? halton(fno % 16 + 1, 2) - .5f : 0, shy = h.taa || dlss ? halton(fno % 16 + 1, 3) - .5f : 0; // (over several pictures, all of its detail)
+	target(t_smoke, mw, mh, { GL_RGBA16F });
 	bind_target(t_smoke);
 	if (town || h.fog_smoke != 1 && clouds.empty() || fight && std::all_of(b.fog.begin(), b.fog.end(), [](uint8_t v) { return !v; })) { float none[4] = { 0, 0, 0, 1 }; glClearNamedFramebufferfv(t_smoke.fbo, GL_COLOR, 0, none); }
 	else {
-	set_common(p_smoke, sw, sh, aw, ah);
-	tex(p_smoke, 0, "u_depth", depth), tex(p_smoke, 1, "u_fog", t_fog), tex(p_smoke, 2, "u_noise", t_noise), tex(p_smoke, 3, "u_vol", t_vol);
+	set_common(p_smoke, sw, sh, mw, mh);
+	glUniform3f(L(p_smoke, "u_part"), shx, shy, (float)part);
+	tex(p_smoke, 0, "u_depth", depth), tex(p_smoke, 1, "u_fog", t_fogs.tex[0]), tex(p_smoke, 2, "u_noise", t_noise), tex(p_smoke, 3, "u_vol", t_vol);
 	glUniform4f(L(p_smoke, "u_cloud"), h.fog_smoke == 1 ? h.cloud_height : h.fog_smoke == 2 && !fight && !town ? -2.f : -1.f, h.cloud_light * (under ? .45f : 1.f), (float)drift, (float)(fno % 64));
 	glUniform4f(L(p_smoke, "u_eye"), s_eye.e.x, s_eye.e.y, s_eye.e.z, s_eye.y), glUniform4f(L(p_smoke, "u_pitch"), s_eye.s, s_eye.c, (float)s_mapw, (float)s_maph);
 	glUniform4f(L(p_smoke, "u_sunw"), sunw.x, sunw.y, sunw.z, power), glUniform3f(L(p_smoke, "u_sunc"), sunc.x, sunc.y, sunc.z), glUniform3f(L(p_smoke, "u_ambient"), ambient.x, ambient.y, ambient.z);
-	glUniform1f(L(p_smoke, "u_all"), all);
+	glUniform1f(L(p_smoke, "u_all"), all), glUniform1f(L(p_smoke, "u_flat"), thing_height() / s_eye.c), glUniform1f(L(p_smoke, "u_time"), time);
 	lights_to(p_smoke);
 	static double rise;
 	rise = fmod(rise + dt * std::max(h.volcano_speed, 0.f), 36000.);
@@ -1004,9 +1010,9 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	glUniform4f(L(p_light, "u_sun"), sun.x, sun.y, sun.z, power), glUniform3f(L(p_light, "u_sunc"), sunc.x, sunc.y, sunc.z), glUniform3f(L(p_light, "u_ambient"), ambient.x, ambient.y, ambient.z);
 	glUniform4f(L(p_light, "u_shadowp"), s_shadow_ok ? h.shadow_strength * (!town ? 1.f : dark_town(town->type) ? .36f : .72f) : 0.f, 1.5f * h.shadow_softness, town ? 2100.f : s_shadow_far * .85f, town ? 3300.f : s_shadow_far); // (a town's hills in the distance have their painted ones)
 	glUniform1f(L(p_light, "u_smap"), s_shadow_ok);
-	tex(p_light, 6, "u_rtsun", traced[0]), tex(p_light, 7, "u_rtgi", traced[1]), tex(p_light, 8, "u_rtrefl", traced[2]), tex(p_light, 9, "u_fog", t_fog), tex(p_light, 10, "u_noise", t_noise);
+	tex(p_light, 6, "u_rtsun", traced[0]), tex(p_light, 7, "u_rtgi", traced[1]), tex(p_light, 8, "u_rtrefl", traced[2]), tex(p_light, 9, "u_fog", t_fogs.tex[0]), tex(p_light, 10, "u_noise", t_noise);
 	glUniform1f(L(p_light, "u_dusk"), dusk);
-	glUniform4f(L(p_light, "u_day"), day_, sky, all, share), tex(p_light, 11, "u_emit", t_scene.tex[3]), tex(p_light, 12, "u_smoke", t_smoke.tex[0]);
+	glUniform4f(L(p_light, "u_day"), day_, sky, all, share), tex(p_light, 11, "u_emit", t_scene.tex[3]), tex(p_light, 12, "u_smoke", t_smoke.tex[0]), glUniform3f(L(p_light, "u_part"), shx, shy, (float)part);
 	glUniform4f(L(p_light, "u_rt"), rt && h.rt_shadows && h.sun > 0, rt && h.rt_ao && h.ao > 0, rt ? h.rt_gi : 0.f, rt ? h.rt_reflections : 0.f);
 	glUniform4f(L(p_light, "u_light"), h.ao, h.lights, (float)(fno % 64), (float)h.debug);
 	const float *q0 = b.map->sky[0], *q1 = b.map->sky[1];

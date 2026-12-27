@@ -53,6 +53,21 @@ whole screen, and late in the week it gets dark and the windows light up. Ray tr
 The creatures, heroes, buildings, spells and the interface are the game's own pictures. What had no picture, or only a flat one, is made in code: the trees and rocks around
 a battlefield, the siege castles, the water, the smoke and the weather. No art was made or upscaled by AI.
 
+## Recent changes
+
+The biggest ones since the first release:
+
+- The smoke over unexplored land runs much faster, above all on older graphics cards, and stays puffy however long you play.
+- _Heroes III Complete_ works too, without Horn of the Abyss.
+- _Wake of Gods_ has its own version in ERA's Mod Browser.
+- DLSS and AMD FSR come with one click in the settings.
+- Volcanoes send up thick, drifting smoke.
+- All twelve towns are closer to their paintings, and their windows glow in the evening.
+- Heroes stay on the path while they walk, and mountains and huts stand firmly on the ground.
+- New options: a starry sky over the unexplored, clearer text, smoother creatures in battles.
+- **F4** gives you full screen at any resolution.
+- No more crashes on Intel graphics, at the end of battles, and in towns on Linux.
+
 ## Credits
 
 - _Heroes of Might and Magic III_ was made by New World Computing and published by The 3DO Company in 1999. [Horn of the Abyss](https://h3hota.com) is by the HotA Crew, and
