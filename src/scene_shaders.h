@@ -441,14 +441,15 @@ void main()
 	body = mix(body, vec3(0.20, 0.13, 0.07) * (0.7 + 0.6 * fbm(p * 0.07 + t * 0.05)), mud);
 	body = mix(body, vec3(0.085, 0.215, 0.33) * (0.8 + 0.5 * fbm(p * 0.09 - t * vec2(0.05, 0.08))), 0.72 * (1.0 - wide) * (1.0 - mud)); // a river, not a wet patch
 	body *= clamp(1.0 + dot(nw.xy, u_sunw.xy) * 0.75 * u_sea.w, 0.78, 1.45); // the swell: its sunny and its dark sides
-	vec3 cj = chop * rip * 1.2;
-	float fold = (1.0 - cj.x) * (1.0 - cj.y) - cj.z * cj.z, crest = smoothstep(0.45, 0.05, fold) * 0.6 * wide;
+	float crip = rip / (1.0 + 0.45 * rip);
+	vec3 cj = chop * crip * 1.1;
+	float fold = (1.0 - cj.x) * (1.0 - cj.y) - cj.z * cj.z, crest = smoothstep(0.45, -0.25, fold) * 0.45 * wide;
 	float pattern = fbm(p * 0.07 + vec2(t * 0.07, t * 0.05)), lace = fbm(p * 0.19 - vec2(t * 0.11, t * 0.08));
 	float open_ = smoothstep(14.0, 40.0, shoreAt(p + 26.0 * normalize(vec2(shoreAt(p + vec2(6, 0)) - shoreAt(p - vec2(6, 0)), shoreAt(p + vec2(0, 6)) - shoreAt(p - vec2(0, 6))) + 1e-4)));
 	float swash = 3.0 + 2.2 * sin(t * 0.8 + pattern * 7.0), shore = 1.0 - smoothstep(0.0, swash, d);
 	float bands = (1.0 - smoothstep(8.0, 34.0, d)) * smoothstep(0.6, 0.95, sin(d * 0.42 + t * 0.9 + pattern * 3.0) * 0.5 + 0.5);
 	float cover = clamp(crest * 1.2 + (shore * 0.95 + bands * 0.6) * mix(0.25, 1.0, open_), 0.0, 1.5) * (1.0 - mud);
-	float foam = smoothstep(0.45, 0.95, cover * (0.25 + 1.5 * mix(pattern, lace, 0.6))) * u_sea.y;
+	float foam = clamp(smoothstep(0.45, 1.05, cover * (0.25 + 1.5 * mix(pattern, lace, 0.6))) * min(u_sea.y, 1.0 + 0.35 * max(u_sea.y - 1.0, 0.0)), 0.0, 0.82);
 	float edge = smoothstep(-1.2, 0.8, d);
 	o_color = vec4(body, edge);
 	o_albedo = vec4(foam, clamp(crest + dot(slope, slope) * 2.0, 0.0, 1.0) * (1.0 - mud), sqrt(clamp(var * rip * rip / 0.25, 0.0, 1.0)), step(0.5, edge));
@@ -659,7 +660,8 @@ void main()
 		if (near_ > a) {
 			if (near_ < 0.01) discard;
 			vec3 q = mix(v_line.rgb, c.rgb / max(c.a, 1e-3), a);
-			o_color = o_albedo = vec4(q, near_), o_normal = vec4(dirView(v_n), step(0.5, near_)), o_emit = vec4(v_line.rgb * 0.8 * (1.0 - a), near_);
+			float nd = step(0.5, near_);
+			o_color = vec4(q, near_), o_albedo = vec4(q, nd), o_normal = vec4(dirView(v_n), nd), o_emit = vec4(v_line.rgb * 0.8 * (1.0 - a), near_);
 			o_depth = vec4(v_view.z - 0.5, 3.0, 0.0, step(0.5, near_)), o_more = vec4(10.0, 0.0, 0.0, step(0.5, near_)), o_motion = vec4(v_motion, 0.0, step(0.5, near_));
 			return;
 		}
@@ -697,7 +699,8 @@ void main()
 	}
 	if ((v_fx & 16) != 0) e = rgb * (u_nearer == 0.0 ? 0.35 : 0.08);
 	float d = step(0.5, a);
-	o_color = o_albedo = vec4(rgb, a);
+	o_color = vec4(rgb, a);
+	o_albedo = vec4(rgb, d);
 	o_normal = vec4(dirView(n), d);
 	o_emit = vec4(e, a);
 	o_depth = vec4(v_view.z - (flat_ ? 0.0 : 0.5), flat_ ? 1.0 : 3.0, 0.0, d), o_more = vec4(flat_ ? 0.0 : 10.0, 0.0, 0.0, d);
@@ -718,6 +721,8 @@ vec2 prevUV(vec2 uv, float z)
 	vec3 w = turn(u_eye2.xyz + turn(vec3(p.x, -p.y * u_cam2.x - p.z * u_cam2.y, p.y * u_cam2.y - p.z * u_cam2.x), -u_cam2.w) - u_peye.xyz, u_pcam.w);
 	vec3 e = vec3(w.x, -w.y * u_pcam.x + w.z * u_pcam.y, -w.y * u_pcam.y - w.z * u_pcam.x);
 	if (e.z <= 1.0) return vec2(-1.0);
-	return e.xy / e.z * u_pcam.z / u_game.xy + 0.5 + texture(u_motion, uv).xy;
+	ivec2 msz = textureSize(u_motion, 0);
+	vec2 own = texelFetch(u_motion, clamp(ivec2((uv + u_jit) * vec2(msz)), ivec2(0), msz - 1), 0).xy;
+	return e.xy / e.z * u_pcam.z / u_game.xy + 0.5 + own;
 }
 )";

@@ -54,7 +54,7 @@ void main()
 	float r_uv = r * u_proj.z / z / u_game.x; // the radius on screen
 	if (r_uv < 0.0015) { o = vec4(1.0); return; }
 	float aspect = u_game.x / u_game.y * u_proj.w / u_proj.z;
-	float a0 = ign(gl_FragCoord.xy + u_ao.z * 5.588238) * 6.2831853;
+	float a0 = ign(gl_FragCoord.xy) * 6.2831853;
 	float sum = 0.0;
 	const int N = 12;
 	for (int i = 0; i < N; i++) {
@@ -149,7 +149,7 @@ float sunShadow(vec3 p, vec3 n, float tag, float z)
 	vec4 lc = u_lmat * vec4(q, 1.0);
 	vec3 s = vec3(lc.xy * 0.5 + 0.5, lc.z);
 	if (any(lessThan(s.xy, vec2(0.0))) || any(greaterThan(s.xy, vec2(1.0))) || s.z > 1.0) return 1.0;
-	float a = ign(gl_FragCoord.xy + u_light.z * 7.0) * 6.2831853;
+	float a = ign(gl_FragCoord.xy) * 6.2831853;
 	mat2 rot = mat2(cos(a), sin(a), -sin(a), cos(a));
 	float lit = 0.0;
 	for (int i = 0; i < 12; i++)
@@ -240,7 +240,7 @@ void main()
 	}
 	if (u_water.x > 0.5 && abs(dz.g - 4.0) < 0.5) {
 		// the sea (its colour is the light that came up through it: the bed, absorbed, and the water's own)
-		lit = sunShadow(p, n, dz.g, z);
+		lit = sunShadow(p, u_up, dz.g, z);
 		if (u_rt.x > 0.5) lit = min(lit, max(texture(u_rtsun, ruv).r, painted));
 		lit = mix(1.0, lit, u_shadowp.x * (u_sky0.w > 1.5 ? 0.4 : 1.0));
 		vec3 V = -normalize(p), N = n, L = u_sun.xyz;
@@ -258,10 +258,10 @@ void main()
 		float F = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
 		// the sun's glints (GGX, glassy)
 		vec3 H = normalize(V + L);
-		float ndh = max(dot(N, H), 0.0), a2 = 0.0049 + 0.5 * alb.b * alb.b; // + 2 x the unresolved slope variance
+		float ndh = max(dot(N, H), 0.0), a2 = 0.018 + 0.65 * alb.b * alb.b; // + 2 x the unresolved slope variance; floor avoids single-frame HDR fireflies under DLSS 5
 		float dd = ndh * ndh * (a2 - 1.0) + 1.0;
 		float Fh = 0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
-		float spec = a2 / (3.14159 * dd * dd) * Fh / (4.0 * max(ndv, 0.1)) * step(0.0, ndl);
+		float spec = min(a2 / (3.14159 * dd * dd) * Fh / (4.0 * max(ndv, 0.1)), 3.0) * step(0.0, ndl);
 		vec3 sunc = u_sunc * u_sun.w;
 		float high = max(dot(u_up, L), 0.0);
 		vec3 body = base.rgb * u_day.z * mix(0.55, 1.0, lit) * (0.8 + 0.3 * u_sun.w * high);
@@ -271,7 +271,9 @@ void main()
 		body += hue * sss * 0.25;
 		body += base.rgb * add * u_light.y * 1.6;
 		if (u_water.w > 0.0) { // (more than from this high up there would be)
-			vec2 way = (n - u_up).xy * vec2(9.0, 15.0) * u_proj.z / z / u_game.xy;
+			vec2 wn = (n - u_up).xy;
+			wn /= 1.0 + 3.0 * length(wn); // damp steep wave normal spikes so reef/shore mirror reflections don't whip across frames
+			vec2 way = wn * vec2(5.5, 9.0) * u_proj.z / z / u_game.xy;
 			vec4 m = texture(u_mirror, v_uv + way) * 0.5 + texture(u_mirror, v_uv + way * 1.7 + vec2(0.0, 1.5 / u_game.y)) * 0.25 + texture(u_mirror, v_uv + way * 0.4 - vec2(0.0, 1.5 / u_game.y)) * 0.25;
 			m *= clamp(0.72 * u_water.w, 0.0, 1.0);
 			vec3 own = min(m.rgb, vec3(m.a)); // the rest shines
@@ -488,7 +490,7 @@ void vents(vec3 dir, bool ground)
 		}
 		o *= 1.0 - 0.5 * (1.0 - exp(-od * 0.035)) * min(u_sunw.w, 1.0);
 	}
-	float far_ = length(dir), T = 1.0, j = ign(gl_FragCoord.xy + u_cloud.w * 5.588238 + 17.0);
+	float far_ = length(dir), T = 1.0, j = ign(gl_FragCoord.xy + 17.0);
 	vec3 n = dir / far_, S = vec3(0.0);
 	float mu = max(dot(n, u_sunw.xyz), 0.0), phase = 0.85 + 0.9 * mu * mu * mu * mu;
 	if (!ground) far_ = 1e6;
@@ -530,8 +532,8 @@ void fog(float z, vec3 dir)
 	float near_ = 0.0;
 	for (int i = 0; i < 4; i++) near_ += textureLod(u_fog, mix(a.xy, b.xy, float(i) / 3.0) / 32.0 / u_pitch.zw, 0.0).g;
 	if (near_ < 0.03) return;
-	const int N = 26;
-	float len = distance(a, b), st = len / float(N), T = 1.0, j = ign(gl_FragCoord.xy + u_cloud.w * 5.588238);
+	const int N = 32;
+	float len = distance(a, b), st = len / float(N), T = 1.0, j = ign(gl_FragCoord.xy);
 	vec3 S = vec3(0.0), mid = vec3(0.0);
 	float mw = 0.0, mu = dot(normalize(dir), u_sunw.xyz);
 	float phase = 0.75 + 0.9 * pow(max(mu, 0.0), 4.0);
@@ -587,8 +589,8 @@ void main()
 	float tmax = z > 0.0 ? length(viewPos(v_uv, z)) : u_down.z > 0.0 ? u_down.z / max(dir.z * u_down.x - dir.y * u_down.y, 0.01) : u_march.x;
 	tmax = min(tmax, u_march.x);
 	float t0 = u_march.z;
-	const int N = 16;
-	float j = ign(gl_FragCoord.xy + u_march.y * 3.1);
+	const int N = 24;
+	float j = ign(gl_FragCoord.xy);
 	float lit = 0.0;
 	for (int i = 0; i < N; i++) {
 		float t = mix(t0, tmax, (float(i) + j) / float(N));
