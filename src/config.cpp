@@ -40,6 +40,7 @@ const Opt OPTS[] = {
 	I(town, "Towns in 3D", "Off: the game's own picture. Towns that a mod paints stay as the mod shows them", 0, 1, nullptr),
 	F(town_sway, "Slow camera movement", "0: the camera stands still", 0, 2),
 	F(town_follow, "Camera follows the mouse", "0: it doesn't", 0, 2),
+	I(town_light, "Town lighting", nullptr, 0, 2, "Weekly cycle\0Day\0Evening\0"),
 	F(town_dusk, "Evening", "How dark the last two days of the week get, with lit windows; 0: always day", 0, 1),
 	F(town_sun, "Sun direction", "Turned from where each town's painter had it, degrees", -180, 180),
 	F(town_life, "Birds, snow, embers", nullptr, 0, 2),
