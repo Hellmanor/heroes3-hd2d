@@ -1019,7 +1019,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	const V3 sk0 = { q0[0], q0[1], q0[2] }, sk1 = { q1[0], q1[1], q1[2] };
 	glUniform4f(L(p_light, "u_sky0"), sk0.x, sk0.y, sk0.z, town ? 2.f : fight ? 1.f : 0.f), glUniform4f(L(p_light, "u_sky1"), sk1.x, sk1.y, sk1.z, under ? 1.f : 0.f);
 	glUniform4f(L(p_light, "u_sunw"), sunw.x, sunw.y, sunw.z, power);
-	glUniform4f(L(p_light, "u_haze"), town ? .16f * h.haze : fight ? .9f : under ? 0.f : h.haze, s_cam.dist * (town ? 1.3f : fight ? 1.25f : 1.05f), 1.f / (town ? 6000.f : fight ? 1500.f : 2200.f), !fight ? 0.f : b.map->special == 4 ? 1.f : b.map->special == 9 ? .8f : b.map->special == 2 ? .4f : b.map->ground == T_SWAMP ? .45f : 0.f);
+	glUniform4f(L(p_light, "u_haze"), town ? .16f * h.haze : fight ? .9f : under ? 0.f : h.haze, s_cam.dist * (town ? 1.3f : fight ? 1.25f : 1.05f), 1.f / (town ? 6000.f : fight ? 1500.f : 2200.f), !fight ? (town || under ? 0.f : h.map_mist) : b.map->special == 4 ? 1.f : b.map->special == 9 ? .8f : b.map->special == 2 ? .4f : b.map->ground == T_SWAMP ? .45f : 0.f);
 	glUniform4f(L(p_light, "u_water"), 1, under ? .3f : 1.f, 1, wet.empty() && !town ? 0.f : h.mirror), tex(p_light, 13, "u_mirror", t_mirror.tex[0]), tex(p_light, 14, "u_more", t_scene.tex[6]);
 	const V3 up = dir_view({ 0, 0, 1 });
 	glUniform3f(L(p_light, "u_up"), up.x, up.y, up.z);
@@ -1028,6 +1028,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	else glUniform3f(L(p_light, "u_hazecol"), .60f + .22f * warm, .68f - .04f * warm, .74f - .18f * warm);
 	glUniform4f(L(p_light, "u_eye"), s_eye.e.x, s_eye.e.y, s_eye.e.z, s_eye.y);
 	glUniform4f(L(p_light, "u_pitch"), s_eye.s, s_eye.c, (float)s_mapw, (float)s_maph);
+	glUniform1i(L(p_light, "u_border"), h.map_border);
 	glUniform4f(L(p_light, "u_stars"), h.star_density, h.star_brightness, h.star_twinkle, h.star_motion);
 	glUniform4f(L(p_light, "u_cloud"), h.fog_smoke == 1 ? h.cloud_height : h.fog_smoke == 2 && !fight && !town ? -2.f : -1.f, h.cloud_light * (under ? .45f : 1.f), time, thing_height() / s_eye.c);
 	lights_to(p_light);

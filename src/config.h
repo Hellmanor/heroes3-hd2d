@@ -1,6 +1,8 @@
 // Settings: h3hd.ini (menu.cpp reads, writes and shows them).
 #pragma once
 struct Config {
+	int map_border = 0;
+	float map_mist = 0.f;
 	int window_mode = 0;
 	int era_hd = 0;
 	int on = 1;               // off: the game's own picture

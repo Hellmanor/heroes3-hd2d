@@ -173,6 +173,63 @@ vec3 skyAt(vec3 d)
 	float mu = max(dot(d, u_sunw.xyz), 0.0);
 	return c + u_sunc * (0.28 * pow(mu, 8.0) + 0.9 * pow(mu, 300.0)) * min(u_sun.w, 1.0);
 }
+uniform int u_border;
+// A stone surround in map coordinates, outside the playable rectangle.
+vec3 mapSurround(vec2 p, float d) {
+	vec2 uv = p / 192.;
+	float grain = textureLod(u_noise, uv*3., 0.).g;
+	float vein = textureLod(u_noise, uv, 0.).r + .08*grain;
+	float line = 1.-smoothstep(.0,.035,abs(vein-.52));
+	vec3 stone = vec3(.016,.015,.014) + vec3(.06,.046,.032)*(line*.8 + grain*.4);
+	vec3 gold = vec3(1.35,.96,.4), dark = vec3(.018,.012,.008);
+	if (u_border != 0) {
+		vec2 side = max(-p, p - 32.*u_pitch.zw);
+		float along = side.x > side.y ? p.y : p.x;
+		float y = d - 10.;
+		float x = mod(along+16.,32.)-16.;
+		float mask = 1.-smoothstep(.2,.8,abs(abs(y)-8.8));
+		if (u_border == 3) {
+            vec3 silver = vec3(.79,.88,1.0);
+            float ridge = .56+.24*cos(y*.68)+.17*grain;
+            vec3 marble = mix(vec3(.13,.17,.22),vec3(.46,.51,.61),vein);
+            marble *= 1.-.36*line;
+            vec3 rail = mix(marble*ridge,silver,mask);
+            float cut = abs(abs(x)+abs(y)-5.);
+            rail = mix(rail,silver,1.-smoothstep(.2,1.,cut));
+            rail = mix(rail,vec3(.04,.18,.38),1.-smoothstep(3.,4.,abs(x)+abs(y)));
+            return mix(rail,marble*.14,smoothstep(9.7,10.4,abs(y)));
+        }
+        if (u_border == 1) {
+			// Long grain, recessed moulding and a domed brass pin at each joint.
+			float w = p.y + 2.4*sin(.036*p.x+.012*p.y) + 1.3*vein;
+			float fibers = .52 + .23*sin(w*1.6) + .13*sin(w*3.4) + .12*grain;
+			vec3 wood = vec3(.19,.064,.021)*fibers;
+			float profile = .6+.35*cos(y*.74) + .25*sin(y*1.57);
+			vec3 rail = vec3(.44,.153,.042)*profile*(.64+.36*fibers);
+			rail = mix(rail,gold*.76,mask);
+			vec2 bolt = vec2(mod(along+32.,64.)-32.,y);
+			rail = mix(rail,dark,1.-smoothstep(2.4,3.,length(bolt)));
+			rail = mix(rail,gold*(.38+.58*exp(-dot(bolt+.65,bolt+.65))),1.-smoothstep(1.6,2.2,length(bolt)));
+			return mix(rail,wood,smoothstep(9.7,10.4,abs(y)));
+		}
+		// Paired gold vines surround a repeating gemstone on an enamel band.
+		vec3 enamel = vec3(.058,.021,.108)*(.78+.36*grain);
+		float vine = abs(abs(y)-5.8*cos(.09817477*x));
+		float leaf = abs(length(vec2(abs(x)-9.,abs(y)-1.4))-2.3);
+		float wire = 1.-smoothstep(.24,.91,min(vine,leaf));
+		float gem = abs(x)*.84+abs(y);
+		vec3 band = mix(enamel,gold*(.68+.26*cos(y)),max(wire,mask));
+		band = mix(band,gold,1.-smoothstep(4.,4.7,gem));
+		band = mix(band,vec3(.32,.048,.67)*(.9-.12*y)+vec3(.85)*exp(-dot(vec2(x,y)+1.,vec2(x,y)+1.)),1.-smoothstep(2.7,3.4,gem));
+		return mix(band,stone*vec3(1.,.79,1.42),smoothstep(9.7,10.4,abs(y)));
+	}
+	float aa = .55;
+	vec3 c = mix(vec3(.32,.255,.18),vec3(.17,.135,.102),d/18.)*(.76+.48*grain);
+	c = mix(c,dark,smoothstep(3.9-aa,3.9+aa,abs(d-7.5)));
+	c = mix(c,gold,1.-smoothstep(.42-aa,.42+aa,abs(abs(d-7.5)-5.25)));
+	c = mix(c,stone,smoothstep(14.-aa,14.+aa,d));
+	return mix(c,vec3(.10,.077,.055),1.-smoothstep(.38-aa,.38+aa,abs(d-16.)));
+}
 )" R"( // (a literal has a limit of 16 kB)
 float starHash(vec2 p) {
  vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
@@ -338,8 +395,21 @@ void main()
 		o = vec4(c, nothing ? 0.3 : mix(1.0, 0.3, far_));
 		if (u_light.w < 0.5) return;
 	}
+	if (u_sky0.w < .5 && rel.z < -1. && u_light.w < .5) {
+		vec2 plane = u_eye.xy + rel.xy * (u_eye.z / -rel.z);
+		vec2 outside = max(-plane, plane - 32.*u_pitch.zw);
+		float edge = max(outside.x, outside.y);
+		// Keep the rim continuous even where tall edge sprites cross the board.
+		if (edge >= 0.) { o = vec4(mapSurround(plane, edge*.78), 0.); return; }
+	}
 	if (nothing) wp = u_eye.xyz + rel * (u_eye.z / max(-rel.z, 1.0)), c = vec3(0.0);
 	vec2 flat_ = vec2(wp.x, wp.y - (dz.g > 1.5 && dz.g < 3.5 ? max(wp.z, 0.0) / u_cloud.w : 0.0));
+	// Surface map only. Anchor wisps to terrain and fade above low objects.
+	if (u_sky0.w < .5 && !nothing && u_haze.w > 0. && u_light.w < .5) {
+		float low = 1. - smoothstep(0., 46., wp.z);
+		float fog = cloudNoise(wp.xy * 3. + vec2(u_cloud.z * 9., 0.), u_cloud.z);
+		c = mix(c, u_hazecol * u_day.z, .34 * u_haze.w * low * smoothstep(.32,.77,fog));
+	}
 	float hidden = nothing ? 1.0 : u_cloud.x < 0.0 ? min(cloud(flat_), cloud(u_eye.xy + rel.xy * (u_eye.z / max(-rel.z, 1.0)))) : max(cloud(flat_), cloud(wp.xy)); // (black: no dark shapes over the land)
 	if (u_sky0.w > 0.5) {
 		hidden = 0.0;
