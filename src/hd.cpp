@@ -713,33 +713,40 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	const float gx0 = b.wx * 32.f, gy0 = b.wy * 32.f, step = 8;
 	const int gcx = b.wn * 4, gcy = b.wm * 4;
 	s_shadow_ok = h.shadows > 0 && h.sun > 0 && h.shadow_strength > 0;
+	s_shadow_far = s_cam.dist * (town ? 2.3f : fight ? 2.6f : 2.1f);
+	const V3 mid = { s_cam.tx, s_cam.ty, s_cam.tz };
+	V3 seen[8]; // the frustum's rays on the lowest and highest ground, from the middle of the view
+	float least = -1, most = 1;
+	for (int k = 0; k < 8; k++) {
+		const float tx = tanf(s_cam.fov / 2) * s_cam.aspect, ty = tanf(s_cam.fov / 2), vx = k & 1 ? tx : -tx, vy = k & 2 ? ty : -ty;
+		const V3 d = unturn({ vx, -vy * s_eye.s - s_eye.c, vy * s_eye.c - s_eye.s });
+		const float gz = town ? k & 4 ? 260.f : 0.f : s_cam.tz + (k & 4 ? 200.f : -40.f);
+		seen[k] = s_eye.e + d * std::clamp(d.z < -1e-3f ? (gz - s_eye.e.z) / d.z : s_shadow_far, 0.f, s_shadow_far) - mid;
+		least = std::min(least, dot(seen[k], sunw)), most = std::max(most, dot(seen[k], sunw));
+	}
+	// What stands is upright on the screen wherever it is. Parallel rays would throw all its shadows toward one point of the
+	// picture; these meet in the camera's plane, so shadows fall the same way everywhere. Toward the sun from p, in view space:
+	// rays.xyz + rays.w p; in the middle that is the sun's own direction. (A town is a space of its own: parallel.)
+	const float meet = town ? 0 : std::clamp(-sun.z / s_cam.dist, .7f / least, .7f / most);
+	const float rays[4] = { sun.x, sun.y, sun.z + meet * s_cam.dist, -meet };
 	if (s_shadow_ok) {
-		s_shadow_far = s_cam.dist * (town ? 2.3f : fight ? 2.6f : 2.1f);
 		float a0 = 1e9f, a1 = -1e9f, b0 = 1e9f, b1 = -1e9f;
-		const float tx = tanf(s_cam.fov / 2) * s_cam.aspect, ty = tanf(s_cam.fov / 2);
-		for (int k = 0; k < 8; k++) { // the frustum's rays on the lowest and highest ground
-			const float vx = k & 1 ? tx : -tx, vy = k & 2 ? ty : -ty;
-			const V3 d = unturn({ vx, -vy * s_eye.s - s_eye.c, vy * s_eye.c - s_eye.s });
-			const float gz = town ? k & 4 ? 260.f : 0.f : s_cam.tz + (k & 4 ? 200.f : -40.f);
-			float q = d.z < -1e-3f ? (gz - s_eye.e.z) / d.z : s_shadow_far;
-			q = std::clamp(q, 0.f, s_shadow_far);
-			const V3 p = s_eye.e + d * q;
-			a0 = std::min(a0, dot(p, lr)), a1 = std::max(a1, dot(p, lr)), b0 = std::min(b0, dot(p, lu)), b1 = std::max(b1, dot(p, lu));
+		for (const V3& p : seen) {
+			const float w = 1 - meet * dot(p, sunw), a = dot(p, lr) / w, b_ = dot(p, lu) / w;
+			a0 = std::min(a0, a), a1 = std::max(a1, a), b0 = std::min(b0, b_), b1 = std::max(b1, b_);
 		}
 		const int size = h.shadows >= 2 ? 4096 : 2048;
-		const float ea = (a1 - a0) / size, eb = (b1 - b0) / size; // whole texels, or shadows crawl as the view scrolls
-		a0 = floorf(a0 / ea) * ea, a1 = a0 + ea * size, b0 = floorf(b0 / eb) * eb, b1 = b0 + eb * size;
-		const float mid = dot(V3{ s_cam.tx, s_cam.ty, s_cam.tz }, lf), c0 = mid - 3000, c1 = mid + 3000;
-		const float sa = 2 / (a1 - a0), sb = 2 / (b1 - b0), sc = 1 / (c1 - c0);
-		const V3 A = lr * sa, B = lu * sb, C = lf * sc;
-		const float t3[3] = { -(a0 + a1) / (a1 - a0), -(b0 + b1) / (b1 - b0), -c0 * sc };
-		const float W[16] = { A.x, B.x, C.x, 0, A.y, B.y, C.y, 0, A.z, B.z, C.z, 0, t3[0], t3[1], t3[2], 1 };
-		memcpy(s_lworld, W, sizeof W);
-		// from view space: w = eye + x r + y u + z f
-		const V3 vr = unturn({ 1, 0, 0 }), vu = unturn({ 0, -s_eye.s, s_eye.c }), vf = unturn({ 0, -s_eye.c, -s_eye.s });
-		const V3 rows[3] = { A, B, C };
-		for (int i = 0; i < 3; i++) s_lview[i] = dot(rows[i], vr), s_lview[4 + i] = dot(rows[i], vu), s_lview[8 + i] = dot(rows[i], vf), s_lview[12 + i] = dot(rows[i], s_eye.e) + t3[i];
-		s_lview[3] = s_lview[7] = s_lview[11] = 0, s_lview[15] = 1;
+		const float ea = (a1 - a0) / size, eb = (b1 - b0) / size, ma = dot(mid, lr), mb = dot(mid, lu); // whole texels, or shadows crawl as the view scrolls
+		a0 = floorf((a0 + ma) / ea) * ea - ma, a1 = a0 + ea * size, b0 = floorf((b0 + mb) / eb) * eb - mb, b1 = b0 + eb * size;
+		const V3 vr = unturn({ 1, 0, 0 }), vu = unturn({ 0, -s_eye.s, s_eye.c }), vf = unturn({ 0, -s_eye.c, -s_eye.s }); // from view space: w = eye + x r + y u + z f
+		const V3 W = sunw * -meet;
+		const V3 rows[4] = { lr * (2 / (a1 - a0)) + W * (-(a0 + a1) / (a1 - a0)), lu * (2 / (b1 - b0)) + W * (-(b0 + b1) / (b1 - b0)), lf * (1 / 6000.f) + W * .5f, W };
+		const float at[4] = { -(a0 + a1) / (a1 - a0), -(b0 + b1) / (b1 - b0), .5f, 1 }; // in the middle
+		for (int i = 0; i < 4; i++) {
+			const V3& r = rows[i];
+			s_lworld[i] = r.x, s_lworld[4 + i] = r.y, s_lworld[8 + i] = r.z, s_lworld[12 + i] = at[i] - dot(r, mid);
+			s_lview[i] = dot(r, vr), s_lview[4 + i] = dot(r, vu), s_lview[8 + i] = dot(r, vf), s_lview[12 + i] = at[i] + dot(r, s_eye.e - mid);
+		}
 
 		target(t_shadow, size, size, {}, GL_DEPTH_COMPONENT32F);
 		bind_target(t_shadow);
@@ -954,7 +961,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		H3rtTrace tr = {};
 		tr.proj[0] = sw / 2.f - .5f, tr.proj[1] = sh / 2.f - .5f, tr.proj[2] = tr.proj[3] = s_eye.f;
 		tr.game[0] = tr.render[0] = (float)sw, tr.game[1] = tr.render[1] = (float)sh;
-		tr.sun[0] = sun.x, tr.sun[1] = sun.y, tr.sun[2] = sun.z, tr.sun[3] = power;
+		tr.sun[0] = sun.x, tr.sun[1] = sun.y, tr.sun[2] = sun.z, tr.sun[3] = power, memcpy(tr.rays, rays, sizeof rays);
 		tr.sun_color[0] = sunc.x, tr.sun_color[1] = sunc.y, tr.sun_color[2] = sunc.z, tr.sun_color[3] = .02f * std::max(h.shadow_softness, 0.f);
 		tr.effects = (h.rt_shadows && h.sun > 0 ? 1 : 0) | (h.rt_ao && h.ao > 0 ? 2 : 0) | (h.rt_gi > 0 ? 4 : 0) | (h.rt_reflections > 0 ? 8 : 0);
 		tr.ao_radius = h.rt_ao_radius, tr.gi_reach = 260, tr.refl_length = 1200;
@@ -1043,7 +1050,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	tex(p_light, 0, "u_color", t_scene.tex[0]), tex(p_light, 1, "u_albedo", t_scene.tex[1]), tex(p_light, 2, "u_normal", normal);
 	tex(p_light, 3, "u_depth", depth), tex(p_light, 4, "u_aotex", t_ao.tex[0]), tex(p_light, 5, "u_shadow", s_shadow_ok ? t_shadow.depth : 0);
 	glBindSampler(5, s_shadow_sampler);
-	glUniformMatrix4fv(L(p_light, "u_lmat"), 1, GL_FALSE, s_lview);
+	glUniformMatrix4fv(L(p_light, "u_lmat"), 1, GL_FALSE, s_lview), glUniform4fv(L(p_light, "u_rays"), 1, rays);
 	glUniform4f(L(p_light, "u_sun"), sun.x, sun.y, sun.z, power), glUniform3f(L(p_light, "u_sunc"), sunc.x, sunc.y, sunc.z), glUniform3f(L(p_light, "u_ambient"), ambient.x, ambient.y, ambient.z);
 	glUniform4f(L(p_light, "u_shadowp"), s_shadow_ok ? h.shadow_strength * (!town ? 1.f : dark_town(town->type) ? .36f : .72f) : 0.f, 1.5f * h.shadow_softness, town ? 2100.f : s_shadow_far * .85f, town ? 3300.f : s_shadow_far); // (a town's hills in the distance have their painted ones)
 	glUniform1f(L(p_light, "u_smap"), s_shadow_ok);

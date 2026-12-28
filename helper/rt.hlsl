@@ -9,6 +9,7 @@ struct Trace { // = H3rtTrace
 	float2 render;    // render size (px)
 	float4 sun;       // view direction toward the sun, w strength
 	float4 sun_color; // rgb, w angular radius
+	float4 rays;      // toward the sun from p, for shadows: xyz + w p
 	uint effects;
 	float ao_radius, gi_reach, refl_length;
 	int ao_rays, gi_rays, shadow_rays;
@@ -132,13 +133,15 @@ bool closest(float3 o, float3 d, float tmax, out float t, out uint tri, out floa
 	return true;
 }
 
+float3 to_sun(float3 p) { return normalize(K.rt.rays.xyz + K.rt.rays.w * p); }
+
 // sunlight arriving at a surface (shadowed), for bounces and reflections
 float3 sunlit(float3 p, float3 n)
 {
 	float ndl = dot(n, K.rt.sun.xyz);
 	if (ndl <= 0)
 		return 0;
-	return occluded(p + n * 2.0, K.rt.sun.xyz, 1e6) ? 0 : K.rt.sun_color.rgb * K.rt.sun.w * ndl;
+	return occluded(p + n * 2.0, to_sun(p), 1e6) ? 0 : K.rt.sun_color.rgb * K.rt.sun.w * ndl;
 }
 
 [numthreads(8, 8, 1)]
@@ -165,7 +168,7 @@ void trace(uint2 id : SV_DispatchThreadID)
 	if (cls == 4) // water: lift origin along flat up normal so steep FFT wave normals never dip into the sea plane
 		o = p + R.up.xyz * (1.5 + z * 0.0015);
 	else if (cls == 3) // sprites face the camera, their casters the sun: start past them
-		o = p + R.sun.xyz * (length(g.xyz) - 1.0);
+		o = p + to_sun(p) * (length(g.xyz) - 1.0);
 	// the landscape is traced as flat pieces of the smooth surface that is drawn: across a hollow they pass above it, and
 	// every ray from below them would be blocked. Start on top of them
 	float up;
@@ -179,8 +182,8 @@ void trace(uint2 id : SV_DispatchThreadID)
 	if ((R.effects & 1) && R.shadow_rays > 0 && (cls == 3 || dot(n, R.sun.xyz) > -0.05)) {
 		// 4-sector stratified sun disk with R2 low-discrepancy temporal offset cuts single-frame penumbra speckle before DLSS 5.
 		int srays = max(R.shadow_rays, 4);
-		float3 st, sb;
-		basis(R.sun.xyz, st, sb);
+		float3 st, sb, ts = to_sun(p);
+		basis(ts, st, sb);
 		uint pseed = (id.x * 1973u + id.y * 9277u) | 1u;
 		float base_a = 6.2831853 * frac(float(pseed & 65535u) / 65536.0 + float(K.frame & 1023u) * 0.61803399);
 		float base_u = frac(float((pseed >> 16u) & 65535u) / 65536.0 + float(K.frame & 1023u) * 0.75487766);
@@ -189,7 +192,7 @@ void trace(uint2 id : SV_DispatchThreadID)
 			float u = (float(i) + frac(base_u + float(i) * 0.56984029)) / float(srays);
 			float a = base_a + 6.2831853 * float(i) / float(srays);
 			float r = R.sun_color.w * sqrt(u);
-			float3 sd = normalize(R.sun.xyz + st * (r * cos(a)) + sb * (r * sin(a)));
+			float3 sd = normalize(ts + st * (r * cos(a)) + sb * (r * sin(a)));
 			hits += occluded(o, sd, 1e6) ? 1 : 0;
 		}
 		sun = 1 - hits / srays;
