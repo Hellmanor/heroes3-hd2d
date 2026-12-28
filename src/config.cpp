@@ -14,6 +14,7 @@ const Opt OPTS[] = {
 	I(window_mode, "Display mode", "F4 toggles the framed window. Borderless uses the current desktop resolution.", 0, 3, "Follow HD Mod\0Windowed\0Borderless\0Borderless (taskbar visible)\0"),
 	I(era_hd, "ERA HD graphics", "Use matching artwork from era_hd.pack. Restart the game to apply changes.", 0, 1, nullptr),
 	I(vsync, "V-sync", nullptr, 0, 1, nullptr),
+	I(fps_limit, "FPS limit", "0: unlimited. Ctrl-click to type a custom limit. V-sync can still limit the frame rate.", 0, 500, nullptr),
 	I(clear_text, "Clearer text", "Improves bitmap interface scaling, settings text and creature counts.", 0, 1, nullptr),
 	I(truetype, "Texts in a Windows font", "The game's texts in Georgia, sharp at any window size. Letters that are part of a picture stay", 0, 1, nullptr),
 	F(render_scale, "3D resolution", "Relative to the window", .5f, 2),

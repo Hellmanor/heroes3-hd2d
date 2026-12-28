@@ -1,4 +1,5 @@
 #include <thread>
+#include <chrono>
 #include "gfx.h"
 #include "scene_shaders.h"
 #include <algorithm>
@@ -222,6 +223,31 @@ static void save_layer(GLuint tex, int w, int h, const char* name, int mode)
 	save_png(tex, w, h, p.c_str(), mode);
 }
 
+static void pace_frame()
+{
+	// Pace frame starts, so rendering and any V-sync wait count toward the budget.
+	// Keep the clock independent of the test recorder's virtual time.
+	static int previousLimit;
+	static double next;
+	const int limit = cfg.fps_limit;
+	if (limit > 0) {
+		static HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+		const double period = 1.0 / limit;
+		const double start = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+		if (previousLimit != limit || start > next + period) next = start;
+		if (start < next) {
+			LARGE_INTEGER due;
+			due.QuadPart = -std::max<LONGLONG>(1, (LONGLONG)((next - start) * 1e7));
+			if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
+				WaitForSingleObject(timer, INFINITE);
+			else
+				std::this_thread::sleep_for(std::chrono::duration<double>(next - start));
+		}
+		next += period;
+	}
+	previousLimit = limit;
+}
+
 void hd_prof(const char*);
 static DWORD WINAPI render_thread(void*)
 {
@@ -241,6 +267,7 @@ static DWORD WINAPI render_thread(void*)
 	bool map = false;
 	for (;;) {
 		int pw, ph;
+		pace_frame(); // wait before sampling the latest UI and world
 		static int textMode = -1;
 		const int mode = g_bare || !lettering_ready() ? 0 : cfg.truetype;
 		if (mode != textMode) pic = 0, textMode = mode;

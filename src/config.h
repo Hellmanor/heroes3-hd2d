@@ -7,6 +7,7 @@ struct Config {
 	int era_hd = 0;
 	int on = 1;               // off: the game's own picture
 	int vsync = 1;
+	int fps_limit = 0;
 	int clear_text = 1;
 	int truetype = 0;
 	float render_scale = 1;   // 3D resolution relative to the window
