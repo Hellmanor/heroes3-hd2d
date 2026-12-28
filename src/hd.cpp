@@ -526,6 +526,61 @@ static void prof(const char* what)
 	s_prof.last = t;
 }
 
+// Measure only the 3D pass. Presentation waits and CPU stalls should not
+// reduce resolution. Timestamp pairs can coexist with elapsed-time queries.
+struct DynamicScale {
+	GLuint timer[2] = {};
+	bool pending = false;
+	float scale = 1, ceiling = 0;
+	int fps = 0, samples = 0;
+	double sum = 0, since = 0;
+
+	float begin(float limit, int target, double now)
+	{
+		if (limit != ceiling || target != fps || now < since || now - since > 3) {
+			ceiling = limit;
+			fps = target;
+			scale = limit;
+			sum = samples = 0;
+			since = now;
+			pending = false;
+		}
+		if (!fps) return limit;
+		if (!timer[0]) glGenQueries(2, timer);
+		if (pending) {
+			GLint ready;
+			glGetQueryObjectiv(timer[1], GL_QUERY_RESULT_AVAILABLE, &ready);
+			if (!ready) return scale;
+			GLuint64 start, end;
+			glGetQueryObjectui64v(timer[0], GL_QUERY_RESULT, &start);
+			glGetQueryObjectui64v(timer[1], GL_QUERY_RESULT, &end);
+			if (end > start && end - start < 250000000) {
+				sum += (end - start) * 1e-9;
+				++samples;
+			}
+			// Limit target reallocations. Leave headroom before increasing
+			// quality so a marginal frame does not undo the preceding step.
+			if (samples >= 8 && now - since >= 1.0) {
+				const double load = sum * fps / samples;
+				if (load > 1.05) scale = std::max(.5f, scale - .1f);
+				else if (load < .70) scale = std::min(limit, scale + .05f);
+				sum = samples = 0;
+				since = now;
+			}
+		}
+		pending = false;
+		glQueryCounter(timer[0], GL_TIMESTAMP);
+		return scale;
+	}
+	void end()
+	{
+		if (fps && !pending) {
+			glQueryCounter(timer[1], GL_TIMESTAMP);
+			pending = true;
+		}
+	}
+};
+
 // ---------------------------------------------------------------- the picture
 void hd_prof(const char* what) { prof(what); }
 GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double now)
@@ -533,7 +588,9 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	const auto& h = cfg;
 	static const float DLSS[6] = { 1, 1, .6667f, .58f, .5f, .3333f };
 	const int dlss = h.dlss > 0 && !h.debug ? rt_dlss(h.upscaler) : 0; // 1 DLSS, 2 FSR
-	const float scale = dlss ? DLSS[std::clamp(h.dlss, 1, 5)] : std::clamp(h.render_scale, .25f, 2.f);
+	static DynamicScale dynamic;
+	const float limit = dlss ? DLSS[std::clamp(h.dlss, 1, 5)] : std::clamp(h.render_scale, .25f, 2.f);
+	const float scale = dynamic.begin(limit, dlss || h.debug || limit <= .5f ? 0 : h.dynamic_fps, now);
 	const int sw = std::max(64, (int)(ow * scale + .5f)), sh = std::max(64, (int)(oh * scale + .5f));
 	const float time = (float)fmod(now, 3600.0);
 	static double before;
@@ -1238,6 +1295,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		out = t_hist[cur].tex[0];
 		sharpen(sw, sh);
 	} else s_hist_valid = h.debug == 0 && h.rt;
+	dynamic.end();
 	prof("taa, sharpen");
 	s_prev = s_eye, s_prev_valid = true;
 	glDepthMask(GL_TRUE);
