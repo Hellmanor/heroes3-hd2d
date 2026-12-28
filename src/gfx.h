@@ -14,11 +14,12 @@ struct Target {
 	int n = 0, w = 0, h = 0;
 	void resize(int w, int h);
 };
-float world_gpu_ms();
+float world_gpu_ms(bool again = false);  // the 3D picture on the graphics card, smoothed (while something asks: gfx.cpp); again: start over
+void hd_size(int& w, int& h);              // its size in pixels
 GLuint gl_program(const char* name, std::initializer_list<std::pair<GLenum, std::string>> stages);
 inline GLint L(GLuint p, const char* n) { return glGetUniformLocation(p, n); }
 
-void gfx_active(bool active);
+void gfx_active(bool active);               // the game is in front, or another program
 void gfx_start();                          // the game's window is there
 // lettering.cpp: the game's texts in a font of Windows, over its own letters
 struct ImFont;

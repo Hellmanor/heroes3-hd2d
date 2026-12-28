@@ -59,9 +59,12 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Picture | `window_mode` | 0 | 0 follow HD Mod, 1 windowed, 2 borderless, 3 borderless with taskbar | Display mode. F4 switches between it and the window |
 | Picture | `era_hd` | 0 | 0 or 1 | ERA HD graphics. Artwork from `era_hd.pack`, made with `tools/import_era_hd.py`; needs a restart |
 | Picture | `vsync` | 1 | 0 or 1 | V-sync |
+| Picture | `fps_limit` | 0 | 0 to 500 | FPS limit. 0: none |
+| Picture | `background_fps` | 30 | 0 to 120 | FPS in the background. While another program is in front; 0: as in front. Minimized the game draws nothing |
 | Picture | `clear_text` | 1 | 0 or 1 | Clearer text. Smoother interface where it is enlarged, larger numbers on the stacks |
 | Picture | `truetype` | 0 | 0 or 1 | Texts in a Windows font. The game's texts in Georgia, sharp at any window size. Letters that are part of a picture stay |
 | Picture | `render_scale` | 1 | 0.5 to 2 | 3D resolution. Relative to the window |
+| Picture | `dynamic_fps` | 0 | 0 to 240 | Resolution follows FPS. Lowers the 3D resolution, down to half the window, until the graphics card manages this many FPS; 0: off. Not with DLSS or FSR |
 | Picture | `dlss` | 1 | 0 off, 1 native, 2 quality, 3 balanced, 4 performance, 5 ultra performance | Upscaling. NVIDIA DLSS (RTX cards) or AMD FSR; the button above gets their files |
 | Picture | `upscaler` | 0 | 0 automatic, 1 nvidia dlss, 2 amd fsr | Upscaler. Automatic: DLSS if it can run, else FSR |
 | Picture | `dlss5` | 0 | 0 or 1 | DLSS 5 neural rendering. Unofficial; needs your own copy of NVIDIA's nvngx_dlssnr.dll |
@@ -71,6 +74,7 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Picture | `map_filter` | 0 | 0 default, 1 hermite, 2 scalefx, 3 linear sharper, 4 cubic, 5 lanczos, 6 super-xbr | Map art filter. How the adventure map's ground and objects are enlarged |
 | Picture | `smooth` | 1 | 0 or 1 | Smooth motion. Heroes and scrolling between two of the game's steps |
 | Picture | `animation_interp` | 0 | 0 off, 1 2x, 2 4x, 3 adaptive | World animation. Adventure objects, heroes, town buildings and battle effects. Leaves the game clock unchanged |
+| Picture | `perf_overlay` | 0 | 0 or 1 | Show the frame rate. In the corner, with the 3D resolution and its time on the graphics card |
 | Camera | `pitch` | 67 | 28 to 75 | Angle. Degrees down |
 | Camera | `fov` | 57 | 10 to 60 | Field of view. Larger: stronger perspective |
 | Camera | `zoom` | 1.06 | 0.6 to 3 | Zoom. The mouse wheel over the map |

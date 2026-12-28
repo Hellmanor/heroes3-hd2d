@@ -223,7 +223,7 @@ static S remove(const S& d)
 		if (is_in(dd.substr(0, dd.rfind('\\'))) && !DeleteFileW(dd.c_str())) return L"ddraw.dll could not be removed: " + why();
 		if (there(dd + KEPT)) MoveFileW((dd + KEPT).c_str(), dd.c_str());
 	}
-	for (const wchar_t* f : { OURS[1], OURS[2], L"h3hd.log", L"h3rt.log" }) DeleteFileW((d + L"\\" + f).c_str());
+	for (const wchar_t* f : { OURS[1], OURS[2], L"h3hd.log", L"h3rt.log", L"h3rt-previous.log", L"h3hd.ini.bak" }) DeleteFileW((d + L"\\" + f).c_str());
 	if (game_in(d) != &GAMES[1]) DeleteFileW((d + L"\\h3hd.ini").c_str()); // (WoG: the mod goes on with these settings)
 	for (const WebFile& w : { DLSS, FSR[0], FSR[1] }) if (read(d + L"\\" + w.name, x) && sha(x) == w.sha) DeleteFileW((d + L"\\" + w.name).c_str()); // (another one was the player's own doing)
 	size_t a, b, p, q;

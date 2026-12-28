@@ -219,12 +219,8 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 	if (named) tags(*on, k);
 	if (cfg.perf_overlay) {
 		char text[128];
-		sprintf_s(text, "%.0f FPS   %.1f ms   %d x %d", fps, 1000.f / std::max(fps, 1.f), w, h);
-		if (world_gpu_ms() > 0) {
-			char gpu[48];
-			sprintf_s(gpu, "   3D GPU %.2f ms", world_gpu_ms());
-			strcat_s(text, gpu);
-		}
+		int n = sprintf_s(text, "%.0f fps   %.1f ms   %d x %d", fps, 1000 / std::max(fps, 1.f), w, h), w3, h3;
+		if (hd_size(w3, h3); world_gpu_ms() > 0) sprintf_s(text + n, sizeof text - n, "   3D: %d x %d in %.1f ms", w3, h3, world_gpu_ms());
 		// A draw list has no hit box and cannot take keyboard focus.
 		auto* draw = ImGui::GetBackgroundDrawList();
 		const ImVec2 size = ImGui::CalcTextSize(text);

@@ -4,16 +4,15 @@ struct Config {
 	int town_light = 0; // weekly, day, evening
 	float nr_stability = 0;
 	int window_mode = 0;
-	int background_fps = 15;
 	int era_hd = 0;
 	int on = 1;               // off: the game's own picture
 	int vsync = 1;
-	int fps_limit = 0;
+	int fps_limit = 0, background_fps = 30; // 0: none
+	int dynamic_fps = 0;      // the 3D resolution goes down until the graphics card manages this; 0: off
+	int perf_overlay = 0;
 	int clear_text = 1;
 	int truetype = 0;
-	int perf_overlay = 0;
 	float render_scale = 1;   // 3D resolution relative to the window
-	int dynamic_fps = 0;
 	float pitch = 67, fov = 57, zoom = 1.06f; // the camera: degrees down, field of view, zoom
 	float tall = 1.09f;           // things: 1 as they are drawn
 	int smooth = 1;           // moving things and scrolling between two of the game's steps

@@ -248,7 +248,7 @@ static void record_frame(int w, int h, double now) // (s_final is bound)
 	s_rec_at = 0, s_rec_off = 0, s_rec_off = next - ::now();
 }
 static float gpuMs;
-float world_gpu_ms() { return gpuMs; }
+float world_gpu_ms(bool again) { const float ms = gpuMs; if (again) gpuMs = 0; return ms; }
 
 static std::string s_dump_base;
 static void save_layer(GLuint tex, int w, int h, const char* name, int mode)
@@ -258,29 +258,23 @@ static void save_layer(GLuint tex, int w, int h, const char* name, int mode)
 	save_png(tex, w, h, p.c_str(), mode);
 }
 
+// The FPS limits: the player's, a lower one while another program is in front, and minimized nothing is drawn.
+// It counts from one start to the next, so drawing and V-sync are part of it. (Its own clock: a recording's runs differently.)
 static void pace_frame()
 {
-	// Pace frame starts, so rendering and any V-sync wait count toward the budget.
-	// Keep the clock independent of the test recorder's virtual time.
-	static int previousLimit;
+	static HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS); // (Windows 10 1803)
 	static double next;
-	const int limit = cfg.fps_limit;
-	if (limit > 0) {
-		static HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-		const double period = 1.0 / limit;
-		const double start = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-		if (previousLimit != limit || start > next + period) next = start;
-		if (start < next) {
-			LARGE_INTEGER due;
-			due.QuadPart = -std::max<LONGLONG>(1, (LONGLONG)((next - start) * 1e7));
-			if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
-				WaitForSingleObject(timer, INFINITE);
-			else
-				std::this_thread::sleep_for(std::chrono::duration<double>(next - start));
-		}
-		next += period;
+	for (;;) {
+		if (IsIconic(g_hwnd)) { Sleep(50); continue; }
+		const int back = s_active ? 0 : cfg.background_fps, limit = back && cfg.fps_limit ? std::min(back, cfg.fps_limit) : back + cfg.fps_limit;
+		if (!limit) return;
+		const double t = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), period = 1. / limit, wait = next - t;
+		if (wait <= 0 || wait > period) { next = (fabs(wait) > period ? t : next) + period; return; }
+		LARGE_INTEGER due;
+		due.QuadPart = -1 - (LONGLONG)(std::min(wait, .02) * 1e7); // (in short steps: back in front it goes on at once)
+		if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(timer, INFINITE);
+		else Sleep(1);
 	}
-	previousLimit = limit;
 }
 
 void hd_prof(const char*);
@@ -303,22 +297,8 @@ static DWORD WINAPI render_thread(void*)
 	uint32_t pic = 0;
 	bool map = false;
 	for (;;) {
-		// Keep the game thread running. On restore, consume only the latest picture.
-		// Check focus frequently even at very low background frame rates.
-		if (IsIconic(g_hwnd)) { Sleep(50); continue; }
-		const int cap = s_active ? 0 : cfg.background_fps;
-		if (cap > 0) {
-			static double next;
-			LARGE_INTEGER ticks, hz;
-			QueryPerformanceCounter(&ticks);
-			QueryPerformanceFrequency(&hz);
-			const double current = double(ticks.QuadPart) / hz.QuadPart;
-			const double period = 1.0 / cap;
-			if (next > current && next <= current + period) { Sleep(5); continue; }
-			next = (next > current || current - next >= period ? current : next) + period;
-		}
+		pace_frame(); // (before the newest picture is taken)
 		int pw, ph;
-		pace_frame(); // wait before sampling the latest UI and world
 		static int textMode = -1;
 		const int mode = g_bare || !lettering_ready() ? 0 : cfg.truetype;
 		if (mode != textMode) pic = 0, textMode = mode;
@@ -353,7 +333,7 @@ static DWORD WINAPI render_thread(void*)
 		// Never wait for a GPU timestamp. Skip samples until the last one is ready.
 		static GLuint timer;
 		static bool pending;
-		const bool measure = show && cfg.perf_overlay;
+		const bool measure = show && (cfg.perf_overlay || cfg.dynamic_fps);
 		if (!measure) gpuMs = 0;
 		if (measure && pending) {
 			GLint ready;
