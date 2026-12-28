@@ -150,6 +150,7 @@ extern POINT g_view_shift;                 // while a right click has its window
 // battle.cpp (the game's thread)
 extern bool g_battle_shown;                // the last picture is a battle in 3D
 void battle_init();
+bool battle_ready();                       // no: some plugin has changed the game's drawing in a way I don't know, all battles stay flat
 bool battle_on();                          // one is on the screen, and ours
 void battle_picture(std::vector<uint32_t>& px, int w, int h); // rearranges the game's picture: the interface at the edges, the key elsewhere
 bool atlas_solid(const Spr& s, int x, int y); // its picture there, from the lower left as we show it (the game's thread)

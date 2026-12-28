@@ -239,6 +239,7 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 				if (o.help && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", o.help);
 				ImGui::PopID();
 				if (o.i == &Config::dlss5) add_dlss5();
+				if (o.i == &Config::battle && !battle_ready()) ImGui::TextDisabled("Not with this set of mods: one of them changes how battles are drawn (see the log)");
 			}
 			if (tab) ImGui::EndTabItem();
 			ImGui::EndTabBar();

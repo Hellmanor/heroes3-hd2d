@@ -1032,13 +1032,13 @@ bool picture_is_map(float x, float y) // nothing of the interface there
 	return X >= 0 && Y >= 0 && X < s_pw && Y < s_ph && s_pmap && (s_pic[(size_t)Y * s_pw + X] & 0xffffff) == KEY;
 }
 
-// The functions of the game's that are called here begin as they did in HotA 1.8.1, ERA's WoG and HD Mod's Complete, or with another mod's jump
+// The functions of the game's that are called here begin as they did in HotA 1.8.1, ERA's WoG and HD Mod's Complete, or with another mod's jump or call
 static bool known()
 {
 	static const uint32_t F[][2] = { { 0x403f20, 0x56ec8b55 }, { 0x40de10, 0x83ec8b55 }, { 0x40e2c0, 0x83ec8b55 }, { 0x40f250, 0x8bf18b56 }, { 0x40f350, 0x83ec8b55 }, { 0x40fc80, 0x8b1e518b }, { 0x415d40, 0x56ec8b55 },
 		{ 0x47b610, 0x8bec8b55 }, { 0x47b6e0, 0x8bec8b55 }, { 0x47b870, 0x8bec8b55 }, { 0x4edb20, 0x6995c8a1 }, { 0x4ff280, 0x83ec8b55 }, { 0x553ba0, 0x00f0818b }, { 0x554100, 0x51ec8b55 } };
 	bool ok = !getenv("H3HD_STRANGER"); // (a test: a game I don't know)
-	for (auto& f : F) if (IsBadReadPtr((void*)f[0], 4) || (at<uint32_t>(f[0]) != f[1] && at<uint8_t>(f[0]) != 0xe9)) logf("%x is not as I know it: %08x", f[0], IsBadReadPtr((void*)f[0], 4) ? 0 : at<uint32_t>(f[0])), ok = false;
+	for (auto& f : F) if (IsBadReadPtr((void*)f[0], 4) || (at<uint32_t>(f[0]) != f[1] && (at<uint8_t>(f[0]) & 0xfe) != 0xe8)) logf("%x is not as I know it: %08x", f[0], IsBadReadPtr((void*)f[0], 4) ? 0 : at<uint32_t>(f[0])), ok = false;
 	return ok;
 }
 bool record_init()

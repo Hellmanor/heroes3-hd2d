@@ -10,11 +10,14 @@ bool patch(uint32_t addr, const void* bytes, size_t n)
 	return true;
 }
 
-void* hook(uint32_t addr, void* to, int len)
+static uint8_t* code(int n)
 {
 	static uint8_t* pool = (uint8_t*)VirtualAlloc(nullptr, 65536, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-	uint8_t* t = pool;
-	pool += len + 5;
+	return (pool += n) - n;
+}
+void* hook(uint32_t addr, void* to, int len)
+{
+	uint8_t* t = code(len + 5);
 	memcpy(t, (void*)addr, len);
 	t[len] = 0xe9;
 	*(int32_t*)(t + len + 1) = int32_t(addr + len) - int32_t(t + len + 5);
@@ -25,7 +28,7 @@ void* hook(uint32_t addr, void* to, int len)
 	return t;
 }
 
-// in front of whatever is there: another mod's jump, or the function itself if it starts as compilers make them
+// in front of whatever is there: another mod's jump or call, or the function itself if it starts as compilers make them
 void* hook_over(uint32_t addr, void* to)
 {
 	const uint8_t* p = (uint8_t*)addr;
@@ -34,6 +37,14 @@ void* hook_over(uint32_t addr, void* to)
 		const int32_t rel = (int32_t)to - int32_t(addr + 5);
 		patch(addr + 1, &rel, 4);
 		return was;
+	}
+	if (*p == 0xe8) { // it finds its way back by the address the call leaves, and may skip what's left of an instruction there: so it still gets this place's (ERA: JS - main module's InstantAnim)
+		uint8_t *t = code(10), j[5] = { 0xe9 };
+		t[0] = 0x68, *(uint32_t*)(t + 1) = addr + 5;
+		t[5] = 0xe9, *(int32_t*)(t + 6) = int32_t(addr + 5 + at<int32_t>(addr + 1)) - int32_t(t + 10);
+		*(int32_t*)(j + 1) = (int32_t)to - int32_t(addr + 5);
+		patch(addr, j, 5);
+		return t;
 	}
 	if (p[0] != 0x55 || p[1] != 0x8b || p[2] != 0xec) return nullptr;
 	if (p[3] == 0x83 && p[4] == 0xec) return hook(addr, to, 6);

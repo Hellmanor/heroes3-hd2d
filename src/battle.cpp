@@ -26,6 +26,7 @@ enum { K_FLAT, K_STAND, K_THING, K_SOFT };
 constexpr int OX = 1392, OY = 1500; // the field's place in our land of 112 x 80 tiles
 
 static char* dialog() { char* c = CM; return c ? *(char**)(c + 0x132fc) : nullptr; }
+bool battle_ready() { return s_ok; }
 bool battle_on()
 {
 	if (!s_ok || !cfg.on || !cfg.battle || !WM) return false;
