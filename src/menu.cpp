@@ -175,7 +175,7 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 		if (!g_menu) config_save();
 	}
 	const bool fight = on && on->battle && !on->battle->labels.empty(), named = on && !on->battle && on->tags;
-	if (!g_menu && !fight && !named) return;
+	if (!g_menu && !fight && !named && !cfg.perf_overlay) return;
 	std::lock_guard<std::mutex> l(s_mx);
 	const float scale = std::clamp(h / 1080.f, 1.f, 4.f);
 	const bool resize = !s_ready || scale != s_ui || s_text != cfg.clear_text;
@@ -200,6 +200,21 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 	ImGui::NewFrame();
 	if (fight) labels(*on, w, h);
 	if (named) tags(*on, k);
+	if (cfg.perf_overlay) {
+		char text[128];
+		sprintf_s(text, "%.0f FPS   %.1f ms   %d x %d", fps, 1000.f / std::max(fps, 1.f), w, h);
+		if (world_gpu_ms() > 0) {
+			char gpu[48];
+			sprintf_s(gpu, "   3D GPU %.2f ms", world_gpu_ms());
+			strcat_s(text, gpu);
+		}
+		// A draw list has no hit box and cannot take keyboard focus.
+		auto* draw = ImGui::GetBackgroundDrawList();
+		const ImVec2 size = ImGui::CalcTextSize(text);
+		const float pad = 6 * scale;
+		draw->AddRectFilled({pad, pad}, {size.x + 3*pad, size.y + 3*pad}, IM_COL32(0,0,0,190), 3*scale);
+		draw->AddText({2*pad, 2*pad}, IM_COL32_WHITE, text);
+	}
 	if (!g_menu) { ImGui::Render(), ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData()); return; }
 	ImGui::SetNextWindowPos(ImVec2(w * .5f, h * .5f), ImGuiCond_Appearing, ImVec2(.5f, .5f));
 	bool open = true;

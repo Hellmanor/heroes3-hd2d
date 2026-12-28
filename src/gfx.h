@@ -14,6 +14,7 @@ struct Target {
 	int n = 0, w = 0, h = 0;
 	void resize(int w, int h);
 };
+float world_gpu_ms();
 GLuint gl_program(const char* name, std::initializer_list<std::pair<GLenum, std::string>> stages);
 inline GLint L(GLuint p, const char* n) { return glGetUniformLocation(p, n); }
 

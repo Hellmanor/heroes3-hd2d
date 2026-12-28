@@ -21,6 +21,7 @@ const Opt OPTS[] = {
 	I(dlss5, "DLSS 5 neural rendering", "Unofficial; needs your own copy of NVIDIA's nvngx_dlssnr.dll", 0, 1, nullptr),
 	I(taa, "Anti-aliasing (TAA)", "When upscaling is off or missing", 0, 1, nullptr),
 	F(sharpen, "Sharpening", nullptr, 0, 1),
+	I(perf_overlay, "Performance overlay", "Frame rate, frame time, output size and 3D GPU time. GPU time excludes the interface.", 0, 1, nullptr),
 	I(smooth, "Smooth motion", "Heroes and scrolling between two of the game's steps", 0, 1, nullptr),
 	H("Camera"),
 	F(pitch, "Angle", "Degrees down", 28, 75),
