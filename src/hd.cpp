@@ -33,6 +33,8 @@ static struct { GLuint fbo, tex[2]; int w, h, x, y; uint32_t key; } s_comp; // t
 static Target t_scene, t_mirror, t_shadow, t_ao, t_ao2, t_fogs, t_smoke, t_hdr, t_shaft, t_ldr, t_hist[2], t_out, t_guide, t_fx, t_dlss, t_focus[2], t_dofh, t_dof, t_bloom[6];
 static int s_hist, s_focus, s_fno;
 static bool s_hist_valid, s_focus_valid, s_prev_valid, s_shadow_ok;
+static GLuint p_nr;
+static Target t_nr[2];
 static Camera s_cam;
 struct Eye { V3 e; float s, c, f, y, ys, yc; }; // position, pitch, focal length in px, yaw
 static Eye s_eye, s_prev;
@@ -154,6 +156,7 @@ void hd_init()
 	p_ao = program("ao", AO_FS), p_blur = program("blur", BLUR_FS), p_light = program("light", LIGHT_FS), p_shaft = program("shafts", SHAFT_FS);
 	p_down = program("bloom down", DOWN_FS), p_up = program("bloom up", UP_FS), p_tone = program("tone", TONE_FS), p_sharp = program("sharpen", SHARP_FS);
 	p_taa = program("taa", std::string(REPROJ) + TAA_FS), p_guide = program("guides", std::string(REPROJ) + GUIDE_FS), p_fxg = program("trace inputs", FXG_FS);
+	p_nr = program("neural stability", std::string(REPROJ) + NR_FS);
 	p_focus = program("focus", FOCUS_FS), p_dof = program("depth of field", DOF_FS), p_dofmix = program("depth of field mix", DOFMIX_FS), p_smoke = program("smoke", SMOKE_FS), p_fogs = program("fog of war", FOG_FS);
 	glCreateVertexArrays(1, &s_vao);
 	glCreateBuffers(1, &s_inst), glCreateBuffers(1, &s_inst_wet);
@@ -1167,7 +1170,15 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		target(t_dlss, ow, oh, { GL_RGBA8 });
 		aa = rt_present(t_ldr.fbo, t_guide.fbo, t_dlss.fbo, dlss, jpx, -jpy, !reproj_ok, h.dlss5 && dlss == 1, nr, s_cam.fov, dt * 1000);
 	}
-	s_aa = aa ? dlss == 2 ? "FSR" : h.dlss5 ? "DLSS 5" : "DLSS" : h.taa ? "TAA" : "none";
+	const bool neural = aa && h.dlss5 && strstr(rt_status(), "DLSS 5 running");
+	s_aa = aa ? dlss == 2 ? "FSR" : neural ? "DLSS 5" : "DLSS" : h.taa ? "TAA" : "none";
+	static int history = 0, lastMode = -1;
+	static float lastParams[9];
+	const bool stabilize = neural && p_nr && h.nr_stability > 0;
+	const bool reuse = reproj_ok && !jump && lastMode == h.dlss && !memcmp(lastParams, nr, sizeof nr)
+		&& t_nr[history].w == ow && t_nr[history].h == oh;
+	lastMode = stabilize ? h.dlss : -1;
+	memcpy(lastParams, nr, sizeof nr);
 	prof("dlss");
 	auto sharpen = [&](int w, int hh) {
 		if (h.sharpen <= 0) return;
@@ -1182,6 +1193,18 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	if (aa) {
 		s_hist_valid = true; // (the motion vectors need the last camera, not our history)
 		out = t_dlss.tex[0];
+		if (stabilize) {
+			for (auto& target_ : t_nr) target(target_, ow, oh, { GL_RGBA8 });
+			bind_target(t_nr[history ^ 1]);
+			set_common(p_nr, sw, sh, ow, oh);
+			tex(p_nr, 0, "u_src", out), tex(p_nr, 1, "u_hist", t_nr[history].tex[0]);
+			tex(p_nr, 2, "u_depth", depth), tex(p_nr, 3, "u_motion", t_scene.tex[5]), tex(p_nr, 4, "u_base", t_ldr.tex[0]);
+			reprojection(p_nr, jx, jy);
+			glUniform4f(L(p_nr, "u_cur"), !fight && !town ? 1.f : 0.f, 0, reuse ? 1.f : 0.f, h.nr_stability);
+			fs_pass();
+			history ^= 1;
+			out = t_nr[history].tex[0];
+		}
 		sharpen(ow, oh);
 	} else if (h.taa) {
 		target(t_hist[0], sw, sh, { GL_RGBA16F }), target(t_hist[1], sw, sh, { GL_RGBA16F });
