@@ -738,7 +738,8 @@ void battle_picture(std::vector<uint32_t>& px, int w, int h)
 	std::vector<uint32_t> o((size_t)w * h, KEY);
 	if (const uint32_t c = px[(size_t)std::min(s_y0 + 2, h - 1) * w + std::min(s_x0 + 2, w - 1)] & 0xffffff; keyed(c) && !covered(s_x0 + 2, s_y0 + 2)) std::fill(o.begin(), o.end(), c); // (dimmed under a dialog)
 	const bool room = s_x0 > 60 || h > 640;
-	const uint32_t dim = (o[0] & 255) + 1;
+	const uint32_t none = o[0], dim = (none & 255) + 1;
+	static int s_frame = 87;
 	int left = w, right = 0, top[2] = { h, h };
 	for (size_t i = 1; i < s_moved.size(); i++) { const Moved& m = s_moved[i]; left = std::min(left, m.x), right = std::max(right, m.x + m.w); int& t = top[m.x > s_x0]; t = std::min(t, m.y); }
 	for (size_t i = 0; i < s_moved.size();) {
@@ -750,7 +751,13 @@ void battle_picture(std::vector<uint32_t>& px, int w, int h)
 		}
 		if (!i) m.X = room ? (w - m.w) / 2 : m.x, m.Y = room ? h - m.h : m.y;
 		else m.X = m.x < s_x0 ? 6 + m.x - left : w - 6 - right + m.x, m.Y = 6 + m.y - top[m.x > s_x0];
-		record_panel(m.x, m.y, m.w, m.h, m.X, m.Y);
+		if (!i && over.empty()) for (int y = std::min(m.h, h - m.y); --y > 40;) { // the frame's lower line, one bright colour. Below it are its shadow and, in a small window, the map's own bar
+			const uint32_t* line = &px[(size_t)(m.y + y) * w + m.x];
+			int same = 0;
+			for (int x = 10; x < 790; x += 5) same += line[x] == line[400];
+			if (same > 140 && (line[400] & 0xff00) > 0x6400) { s_frame = y + 1; break; }
+		}
+		record_panel(m.x, m.y, m.w, i ? m.h : std::min(m.h, s_frame + 1), m.X, m.Y);
 		for (int y = 0; y < m.h; y++) for (int x = 0; x < m.w; x++) {
 			const int sx = m.x + x, sy = m.y + y;
 			uint32_t& c = m.px[(size_t)y * m.w + x];
@@ -758,6 +765,7 @@ void battle_picture(std::vector<uint32_t>& px, int w, int h)
 				if (over.empty() || !covered(sx, sy)) c = px[(size_t)sy * w + sx];
 				else if (m.was.size() == m.px.size()) { const uint32_t q = m.was[(size_t)y * m.w + x], k = dim; c = ((q & 255) * k >> 8) | ((q >> 8 & 255) * k >> 8) << 8 | ((q >> 16 & 255) * k >> 8) << 16; }
 			}
+			if (!i && y > s_frame && !keyed(c & 0xffffff)) c = none;
 			if (m.X + x >= 0 && m.Y + y >= 0 && m.X + x < w && m.Y + y < h) o[(size_t)(m.Y + y) * w + m.X + x] = c;
 		}
 		if (over.empty() && now() - m.t > .2) m.was.swap(m.mid), m.mid = m.px, m.t = now();
