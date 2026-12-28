@@ -54,3 +54,5 @@ extern const int N_OPTS;
 void config_load();
 void config_save();
 bool config_set(const char* key, float v);
+
+extern bool g_polish;
