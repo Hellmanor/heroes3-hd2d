@@ -461,6 +461,27 @@ static bool can_ask()
 	return ok;
 }
 
+// A plugin with more kinds of ground keeps their sprites elsewhere, or under other names (ERA: JS - New Terrains). So the game's own
+// painter paints that tile (0x412860, by whoever calls it now), and we take the sprite where it would draw it (0x47b870)
+typedef void(__thiscall* tile_t)(const Def*, int, int, int, int, int, void*, int, int, int, int, int, int, int);
+static tile_t o_tile;
+static const Def* s_tile;
+static int s_tile_no = -1;
+static void __fastcall h_tile(const Def* d, int, int f, int sx, int sy, int w, int h, void* buf, int x, int y, int W, int H, int pitch, int mirror, int flip)
+{
+	if (s_tile_no != -2) { o_tile(d, f, sx, sy, w, h, buf, x, y, W, H, pitch, mirror, flip); return; }
+	s_tile = d, s_tile_no = f;
+}
+static const Def* ask_tile(const char* adv, int x, int y, int z, int& f)
+{
+	static const bool ok = at<uint8_t>(0x40f404) == 0xe8 && at<uint32_t>(0x40f3fb) == 0x03575051 && (o_tile = (tile_t)hook_over(0x47b870, h_tile));
+	if (!ok) { LOGONCE("the ground can't be asked for"); return nullptr; }
+	s_tile = nullptr, s_tile_no = -2;
+	((void(__thiscall*)(const char*, int, int, int, int, int))(0x40f409 + at<int>(0x40f405)))(adv, x, y, z, 5, 5);
+	f = s_tile_no, s_tile_no = -1;
+	return s_tile;
+}
+
 static void check_map(const char* adv)
 {
 	const char* m = *(char**)(adv + 0x5c);
@@ -477,12 +498,12 @@ static void check_map(const char* adv)
 	d->cell.resize((size_t)size * size * levels * 4);
 	// kind: 0 land, 1..4 rivers, 5.. roads
 	std::unordered_map<uint32_t, uint16_t> have;
-	auto tile = [&](int kind, int sub, int spr, int mirror) -> uint16_t {
+	auto tile = [&](int kind, int sub, int spr, int mirror, int i) -> uint16_t {
 		const uint32_t key = kind << 16 | sub << 8 | spr;
 		auto it = have.find(key);
 		if (it == have.end()) {
 			const int o = kind == 0 ? s_terrain + sub * 4 : kind == 1 ? 0x88 + sub * 4 : 0x9c + sub * 4;
-			const Def* def = *(Def**)(adv + o);
+			const Def* def = kind || s_terrain ? *(Def**)(adv + o) : ask_tile(adv, i % size, i / size % size, i / size / size, spr);
 			std::vector<uint8_t> px;
 			uint16_t at_ = 0;
 			if (is_def(def) && spr >= 0 && spr < frames(def) && decode(def->group[0]->f[spr], px)) {
@@ -511,9 +532,9 @@ static void check_map(const char* adv)
 	};
 	for (int i = 0, n = size * size * levels; i < n; i++) {
 		uint16_t* c = &d->cell[(size_t)i * 4];
-		c[0] = tile(0, t[i].land, t[i].lspr, t[i].mirror);
-		c[1] = t[i].river > 0 ? tile(1, t[i].river, t[i].rspr, t[i].mirror >> 2) : 0;
-		c[2] = t[i].road > 0 ? tile(2, t[i].road, t[i].dspr, t[i].mirror >> 4) : 0;
+		c[0] = tile(0, t[i].land, t[i].lspr, t[i].mirror, i);
+		c[1] = t[i].river > 0 ? tile(1, t[i].river, t[i].rspr, t[i].mirror >> 2, i) : 0;
+		c[2] = t[i].road > 0 ? tile(2, t[i].road, t[i].dspr, t[i].mirror >> 4, i) : 0;
 		c[3] = t[i].land;
 	}
 	const double t0 = now();
@@ -563,6 +584,7 @@ static void painted_order(std::vector<Key>& o, std::vector<uint32_t>& over) // o
 	o.swap(out);
 }
 
+static int s_stride; // the walking hero's picture
 static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 {
 	auto w = std::make_shared<World>();
@@ -632,7 +654,8 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 			const int kind = q < e ? q[0x1a] : 0;
 			if (s_foam && walk >= 0) put(*(Def**)(adv + s_foam + kind * 4), g, counter + f, -2, nullptr, x - 32, y + 32, fxs | FX_FLAT, 8, uid + 2, { 0, k.y, 1, k.x, 0 }, s_boats ? *(Def**)(adv + s_boats + kind * 4) : nullptr);
 			if (s_boatflags) put(*(Def**)(adv + s_boatflags + (kind * 8 + owner) * 4), g, counter + f, owner, nullptr, x - 32, y + 32, fxs, 8, uid + 1, k, s_boats ? *(Def**)(adv + s_boats + kind * 4) : nullptr);
-			if (s_boats) put(*(Def**)(adv + s_boats + kind * 4), g, f, owner, nullptr, x - 32, y + 32, fxs, 8, uid, k);
+			const Def* ship = s_boats ? *(Def**)(adv + s_boats + kind * 4) : nullptr;
+			if (s_boats) put(ship, g, is_def(ship) && frames(ship, g) > 34 && walk >= 0 ? 10 + f % 25 : f, owner, nullptr, x - 32, y + 32, fxs, 8, uid, k);
 		} else {
 			const int sex = *(int*)(at<char*>(0x67dce8) + id * 0x5c) & 1;
 			const Def* body = s_heroes ? *(Def**)(adv + s_heroes + (cls * 2 + sex) * 4) : can_ask() ? ask_body(adv, h) : nullptr;
@@ -687,7 +710,7 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 		w->hero = true;
 		w->hx = *(short*)(heroes + id * 0x492) * 32.f - fx, w->hy = *(short*)(heroes + id * 0x492 + 2) * 32.f - fy;
 		const int g = *(int*)(adv + 0x1fc);
-		hero(id, w->hx, w->hy, *(uint8_t*)(heroes + id * 0x492 + 0x47), g >= 5 ? *(int*)(adv + 0x200) : -1, true);
+		hero(id, w->hx, w->hy, *(uint8_t*)(heroes + id * 0x492 + 0x47), g >= 5 ? s_stride : -1, true);
 	}
 	painted_order(order, over);
 	w->spr.reserve(list.size() + 64);
@@ -820,6 +843,20 @@ static std::shared_ptr<const Tags> tags(char* adv, int X, int Y, const World& w)
 	if (g_test) logf("%d labels, %d pictures, %.1f ms", (int)out->at.size(), (int)out->pic.size(), (now() - t0) * 1000);
 	return last = out->at.empty() ? nullptr : out;
 }
+// The walking hero's next picture, and the hooves on another ground. The game counts them in the painter that ours replaces (at +0x200),
+// and HD Mod and ERA's plugin count back there for their steps in between: so by the clock, and that number stays theirs.
+static void stride(const char* adv)
+{
+	static double last;
+	const double t = now();
+	if (!adv[0x390]) s_stride = 0;
+	if (!adv[0x390] || t - last < .036) return;
+	last = t;
+	int &sound = at<int>(0x696930), &next = at<int>(0x696934);
+	if (++s_stride & 7 || !next) return;
+	((void(__thiscall*)(void*, int))0x59a180)(at<void*>(0x699414), sound);
+	sound = ((int(__thiscall*)(void*, int))0x59a510)(at<void*>(0x699414), next), next = 0;
+}
 static void __fastcall h_draw(char* adv, int, int X, int Y, int Z, int forced, int panel)
 {
 	static bool ours; // drew the last one: the original only repaints what it thinks has changed, so all of it then
@@ -840,6 +877,8 @@ static void __fastcall h_draw(char* adv, int, int X, int Y, int Z, int forced, i
 	if (*(int*)(PLAYER + 4) == -1) adv[0x1ec] = 0;
 	const double t0 = now();
 	check_map(adv);
+	X += g_view_shift.x, Y += g_view_shift.y;
+	stride(adv);
 	auto w = gather(adv, X, Y, Z);
 	w->tags = tags(adv, X, Y, *w);
 	const char* s = SCREEN;

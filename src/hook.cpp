@@ -39,6 +39,7 @@ void* hook_over(uint32_t addr, void* to)
 	if (p[3] == 0x83 && p[4] == 0xec) return hook(addr, to, 6);
 	if (p[3] == 0x81 && p[4] == 0xec) return hook(addr, to, 9);
 	if (p[3] == 0x6a && p[5] == 0x68) return hook(addr, to, 10); // (push -1, its exception handler)
+	if (p[3] == 0x8b && p[4] == 0x45) return hook(addr, to, 6); // (mov eax, one of its arguments)
 	return nullptr;
 }
 
