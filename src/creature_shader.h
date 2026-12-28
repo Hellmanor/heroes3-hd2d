@@ -53,16 +53,49 @@ vec2 midpointMotion(vec2 p) {
 	}
 	return best;
 }
+// Find the nearest complete thin stroke on a motion-compensated row.
+// Ignore clipped runs and broad regions such as the body behind a weapon.
+vec2 stroke(int i, vec2 q) {
+	vec2 hit = vec2(6,0);
+	int width = 0;
+	for (int x = -6; x <= 6; ++x) {
+		if (pixel(i,q+vec2(x,0)).a >= 0.5) {
+			++width;
+		} else if (width > 0) {
+			float centre = float(x) - 0.5*float(width+1);
+			if (width <= 3 && x-width > -6 && abs(centre) < abs(hit.x))
+				hit = vec2(centre,width);
+			width = 0;
+		}
+	}
+	return hit;
+}
+
+// Track exposed ends along the motion-compensated column. Require
+// two covered texels inside the contour and two clear ones outside.
+vec2 endOffset(int i, vec2 q) {
+	vec2 hit = vec2(9,0);
+	int bits = 0;
+	for (int y = -9; y <= 9; ++y) {
+		bits = ((bits << 1) & 15) | int(pixel(i,q+vec2(0,y)).a >= 0.5);
+		float offset = float(y)-1.5;
+		if ((bits == 3 || bits == 12) && abs(offset) < abs(hit.x))
+			hit = vec2(offset, bits == 3 ? 1 : -1);
+	}
+	return hit;
+}
+
 vec4 posePixel(int i, vec2 q) {
 	vec2 f = fract(q - 0.5);
 	return pixel(i, q + smoothstep(vec2(0), vec2(1), f) - f);
 }
 void main() {
 	ivec2 id = ivec2(gl_GlobalInvocationID.xy);
-	ivec2 tiles = (size + 7) / 8;
+	int grid = max(size.x,size.y) <= 96 ? 4 : 8;
+	ivec2 tiles = (size + grid-1) / grid;
 	if (phase == 0.0) {
 		if (any(greaterThanEqual(id, tiles))) return;
-		vec2 p = vec2(id * 8) + 4.0;
+		vec2 p = vec2(id * grid) + 0.5*float(grid);
 		vec2 delta = midpointMotion(p + 0.5);
 		// Limit deformation when a small feature matches distant background.
 		delta *= min(1.0, 6.0 / max(length(delta), 0.001));
@@ -93,15 +126,59 @@ void main() {
         // Stationary structures change colour in place. Do not advect their edges.
         c = mix(pixel(0,p),pixel(1,p),phase);
     } else if (all(greaterThanEqual(p, vec2(rim))) && all(lessThan(p, vec2(size) - float(rim)))) {
-		vec2 uv = clamp(p / 8.0, vec2(0.5), vec2(tiles) - 0.5) / vec2(textureSize(u_flow, 0).xy);
-		vec2 d = textureLod(u_flow, vec3(uv, layer), 0.0).xy;
+		// Filter adjacent estimates so thin objects move as a unit.
+		vec2 d = vec2(0);
+		for (int k = 0; k < 4; ++k) {
+			vec2 off = (vec2(k%2,k/2)-0.5)*1.3;
+			vec2 uv = clamp(p/float(grid)+off,vec2(0.5),vec2(tiles)-0.5);
+			d += 0.25*textureLod(u_flow,vec3(uv/vec2(textureSize(u_flow,0).xy),layer),0.0).xy;
+		}
+		// Block smoothing can leave two copies of a fast, narrow stroke.
+		// Keep vertical motion and align the matched centres horizontally.
+		if (max(size.x,size.y) <= 96) {
+			vec2 a = stroke(0,p-vec2(0,phase*d.y));
+			vec2 b = stroke(1,p+vec2(0,(1.0-phase)*d.y));
+			if (min(a.y,b.y)>0.0 && abs(a.y-b.y)<=1.0 && abs(b.x-a.x)<=4.0)
+				d.x = b.x-a.x;
+
+			// A moving tip can outrun the averaged flow. Correct only
+			// matching edge directions and fade out distant matches.
+			vec2 u = endOffset(0,p-phase*d);
+			vec2 v = endOffset(1,p+(1.0-phase)*d);
+			if (u.y*v.y > 0.0) {
+				float trust = 1.0-smoothstep(4.0,8.0,max(abs(u.x),abs(v.x)));
+				// Leave the interior alone when both ends pass well outside it.
+				trust *= 1.0-smoothstep(1.0,3.0,abs(mix(u.x,v.x,phase)));
+				d.y += trust*clamp(v.x-u.x,-6.0,6.0);
+			}
+		}
 		vec4 left = posePixel(0, p - phase*d);
 		vec4 right = posePixel(1, p + (1.0-phase)*d);
-		int pose = phase < 0.5 ? 0 : 1;
-		// Blend aligned samples over the interval. Keep disocclusions
-		// and unrelated colours separate so thin edges do not dissolve.
-		float agreement = 1.0 - smoothstep(0.60, 1.0, length(left-right));
-		float weight = mix(float(pose), phase, agreement);
+		// Move the contour through uncovered space instead of replacing a
+		// whole limb at once. Interior pixels lead the edge as it appears.
+		float weight = phase;
+		if (abs(left.a-right.a) > 0.35) {
+			bool growing = right.a > left.a;
+			int i = growing ? 1 : 0;
+			vec2 q = p + (float(i)-phase)*d;
+			float inner = min(min(pixel(i,q+vec2(1,0)).a,pixel(i,q-vec2(1,0)).a),
+			                  min(pixel(i,q+vec2(0,1)).a,pixel(i,q-vec2(0,1)).a));
+			float t = growing ? phase : 1.0-phase;
+			// Prefer the incoming contour at the midpoint. Two half-covered
+			// outlines would otherwise show a second shaft during a swing.
+			float end = growing ? 0.65 : 0.88;
+			// Spread the crossing of a fast edge over more than one step.
+			// A stationary disocclusion still needs a fully opaque core.
+			float travel = smoothstep(0.75, 2.5, length(d));
+			float start = mix(0.25, growing ? 0.06 : 0.18, travel);
+			end = mix(mix(end,0.5,inner), growing ? 0.72 : 0.94, travel);
+			float cover = smoothstep(start,end,t);
+			weight = growing ? cover : 1.0-cover;
+		} else {
+			// Avoid inventing a third hue where saturated colours disagree.
+			float conflict = smoothstep(0.95, 1.4, length(left.rgb-right.rgb));
+			weight = mix(phase, step(0.5,phase), conflict);
+		}
 		c = mix(left, right, weight);
 		if (rim == 0) {
 			// Block motion from a waving flag must not drag the wall underneath.
@@ -109,7 +186,7 @@ void main() {
 			if (all(equal(a, b)) && a.a > 0.99) c = a;
 			else if (min(a.a, b.a) > 0.99 && c.a < 1.0) {
 				// Preserve shared coverage even if the flow samples outside the silhouette.
-				c += (1.0 - c.a) * (pose == 0 ? a : b);
+				c += (1.0 - c.a) * mix(a, b, weight);
 			}
 		}
 	}

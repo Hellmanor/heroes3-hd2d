@@ -699,6 +699,12 @@ void main()
 	float mag = max(length(dFdx(v_uv)), length(dFdy(v_uv)));
 	g_dx = dFdx(v_uv), g_dy = dFdy(v_uv);
 	vec4 c = mag < 1.0 ? mix(enlarge(t), atlas(t), smoothstep(0.8, 1.0, mag)) : atlas(t);
+	// Recover local contrast lost to resampling inside opaque moving sprites.
+	if (v_c.z < 0.0 && mag < 1.0 && c.a > 0.99) {
+		vec4 mean = 0.25*(atlas(t+vec2(1,0))+atlas(t-vec2(1,0))+
+		                  atlas(t+vec2(0,1))+atlas(t-vec2(0,1)));
+		if (mean.a > 0.99) c.rgb = clamp(c.rgb + clamp((c.rgb-mean.rgb)*0.28,-0.05,0.05),0.0,c.a);
+	}
 	if (mag > 1.3) { // made smaller: the average of what a pixel covers
 		vec2 a = dFdx(v_uv) * 0.25, b = dFdy(v_uv) * 0.25;
 		c = 0.25 * (atlas(t + a + b) + atlas(t + a - b) + atlas(t - a + b) + atlas(t - a - b));
@@ -729,7 +735,7 @@ void main()
 	}
 	float a = clamp((c.a - 0.5) / clamp(mag * 0.8, 0.12, 1.0) + 0.5, 0.0, 1.0); // outlines: a pixel of softness however far the art is enlarged
 	// Intermediate poses already have filtered coverage from the motion pass.
-	if (v_c.z < 0.0) a = smoothstep(0.12, 0.88, c.a);
+	if (v_c.z < 0.0) a = smoothstep(0.22, 0.78, c.a);
 	if (v_line.a > 0.0 && a < 0.996) { // chosen, or under the mouse
 		float near_ = 0.0;
 		for (int k = 0; k < 12; k++) { float an = float(k) * 0.5235988; near_ = max(near_, atlas(t + vec2(cos(an), sin(an)) * 1.7).a); }
