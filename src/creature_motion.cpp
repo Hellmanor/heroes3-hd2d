@@ -47,7 +47,7 @@ static bool init()
 		glGetTextureLevelParameteriv(texture, 0, GL_TEXTURE_WIDTH, &allocated);
 		return allocated == w;
 	};
-	if (!program || !array(flow, GL_RGBA16F, width / 8, height / 8) || !array(poses, GL_RGBA8, width, height)) {
+	if (!program || !array(flow, GL_RGBA16F, width / 4, height / 4) || !array(poses, GL_RGBA8, width, height)) {
 		logf("Sprite animation interpolation unavailable, keeping original sprites");
 		unavailable = true;
 		glDeleteTextures(1, &flow), glDeleteTextures(1, &poses);
@@ -84,7 +84,9 @@ static void generate(GLuint atlas, int index, const Track& track, const Crop& ar
 	glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 	if (!track.rendered && !b.windmill) {
 		glUniform1f(L(program, "phase"), 0);
-		glDispatchCompute((area.w + 63) / 64, (area.h + 63) / 64, 1);
+		// Small sprites need separate motion samples for adjacent limbs.
+		const int span = std::max(area.w, area.h) <= 96 ? 32 : 64;
+		glDispatchCompute((area.w + span-1) / span, (area.h + span-1) / span, 1);
 		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 	}
 	glUniform1f(L(program, "phase"), (float)step / track.steps);
