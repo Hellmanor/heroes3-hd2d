@@ -27,6 +27,7 @@ const Opt OPTS[] = {
 	I(taa, "Anti-aliasing (TAA)", "When upscaling is off or missing", 0, 1, nullptr),
 	F(sharpen, "Sharpening", nullptr, 0, 1),
 	I(map_filter, "Map art filter", "How the adventure map's ground and objects are enlarged", 0, 6, "Default\0" "Hermite\0ScaleFX\0Linear Sharper\0Cubic\0Lanczos\0super-xBR\0"),
+	I(perf_overlay, "Performance overlay", "Frame rate, frame time, output size and 3D GPU time. GPU time excludes the interface.", 0, 1, nullptr),
 	I(smooth, "Smooth motion", "Heroes and scrolling between two of the game's steps", 0, 1, nullptr),
 	I(animation_interp, "World animation", "Adventure objects, heroes, town buildings and battle effects. Leaves the game clock unchanged.", 0, 3, "Off\0" "2x\0" "4x\0Adaptive\0"),
 	H("Camera"),

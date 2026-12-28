@@ -11,6 +11,7 @@ struct Config {
 	int fps_limit = 0;
 	int clear_text = 1;
 	int truetype = 0;
+	int perf_overlay = 0;
 	float render_scale = 1;   // 3D resolution relative to the window
 	float pitch = 67, fov = 57, zoom = 1.06f; // the camera: degrees down, field of view, zoom
 	float tall = 1.09f;           // things: 1 as they are drawn

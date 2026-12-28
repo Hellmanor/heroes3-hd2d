@@ -247,6 +247,9 @@ static void record_frame(int w, int h, double now) // (s_final is bound)
 	fclose(s_rec), s_rec = nullptr;
 	s_rec_at = 0, s_rec_off = 0, s_rec_off = next - ::now();
 }
+static float gpuMs;
+float world_gpu_ms() { return gpuMs; }
+
 static std::string s_dump_base;
 static void save_layer(GLuint tex, int w, int h, const char* name, int mode)
 {
@@ -347,7 +350,30 @@ static DWORD WINAPI render_thread(void*)
 		if (!show && !fresh && !g_menu) Sleep(4); // (nothing moves)
 		GLuint world = 0;
 		const float t = cfg.smooth ? (float)std::clamp((now - t0) / span, 0.0, 1.0) : 1.f;
+		// Never wait for a GPU timestamp. Skip samples until the last one is ready.
+		static GLuint timer;
+		static bool pending;
+		const bool measure = show && cfg.perf_overlay;
+		if (!measure) gpuMs = 0;
+		if (measure && pending) {
+			GLint ready;
+			glGetQueryObjectiv(timer, GL_QUERY_RESULT_AVAILABLE, &ready);
+			if (ready) {
+				GLuint64 ns;
+				glGetQueryObjectui64v(timer, GL_QUERY_RESULT, &ns);
+				if (ns && ns < 1000000000) gpuMs += (float(ns) * 1e-6f - gpuMs) * (gpuMs ? .1f : 1.f);
+				pending = false;
+			}
+		}
+		if (measure && !pending) {
+			if (!timer) glGenQueries(1, &timer);
+			glBeginQuery(GL_TIME_ELAPSED, timer);
+		}
 		if (show) world = hd_render(*a, *b, t, b->rw * w / s_uiw, b->rh * h / s_uih, now);
+		if (measure && !pending) {
+			glEndQuery(GL_TIME_ELAPSED);
+			pending = true;
+		}
 		if (!s_final.n) s_final.fmt[s_final.n++] = GL_RGBA8;
 		s_final.resize(w, h);
 		glBindFramebuffer(GL_FRAMEBUFFER, s_final.fbo);
