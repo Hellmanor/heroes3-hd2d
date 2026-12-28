@@ -95,6 +95,8 @@ const Opt OPTS[] = {
 	F(shafts, "Sun shafts", nullptr, 0, 1.5f),
 	F(haze, "Haze", nullptr, 0, 1.5f),
 	I(fog_smoke, "Fog of war", "What lies over the unexplored (Ctrl+Shift+F: the next one)", 0, 2, "Black\0Clouds\0Starfield\0"),
+	I(map_border, "Map border", nullptr, 0, 4, "As now\0Stone and gold\0Walnut and brass\0Gilded ornaments\0Marble and silver\0"),
+	F(map_mist, "Drifting ground mist", nullptr, 0, 1),
 	F(cloud_height, "Cloud height", nullptr, 0, 160),
 	F(cloud_light, "Cloud brightness", nullptr, .2f, 2),
 	F(cloud_speed, "Cloud movement", nullptr, 0, 4),

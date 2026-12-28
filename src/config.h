@@ -26,6 +26,8 @@ struct Config {
 	float relief = 1.41f;
 	float star_density = .5f, star_brightness = 1, star_twinkle = 1, star_motion = 1;
 	int fog_smoke = 1; // over what isn't explored; 0 black, 1 clouds, 2 stars
+	float map_mist = 0;
+	int map_border = 0;
 	float cloud_height = 70, cloud_light = 1, cloud_speed = 1; // over what isn't explored
 	float volcano = 1.1f, volcano_height = 1.27f, volcano_width = 0.64f, volcano_puffs = 1.11f, volcano_speed = 0.92f, volcano_wind = 1.52f, volcano_glow = 1.77f; // the clouds out of the craters
 	int battle = 1;           // battles in 3D
