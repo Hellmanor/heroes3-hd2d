@@ -41,6 +41,12 @@ double now()
 static std::mutex s_mx;
 static std::shared_ptr<World> s_world;
 static std::vector<uint32_t> s_pic;
+static std::vector<PanelMove> s_moves, s_nextMoves;
+void record_panel(int x, int y, int w, int h, int dstX, int dstY)
+{
+	if (dstX != x || dstY != y) s_nextMoves.push_back({ x, y, w, h, dstX-x, dstY-y });
+}
+const std::vector<PanelMove>& picture_panels() { return s_moves; }
 static int s_pw, s_ph;
 static uint32_t s_pno;
 static bool s_pmap, s_reset;
@@ -1002,8 +1008,10 @@ void record_picture(const uint32_t* px, int w, int h, int pitch)
 		p.resize((size_t)w * h);
 		for (int y = 0; y < h; y++) memcpy(&p[(size_t)y * w], (const char*)px + y * pitch, w * 4);
 		if (auto l = scene_latest(); l && !l->battle && !l->town) before = l;
+		s_nextMoves.clear();
 		fight ? battle_picture(p, w, h) : town_picture(p, w, h);
 		std::lock_guard<std::mutex> l(s_mx);
+		s_moves.swap(s_nextMoves);
 		const bool shown = s_world && (fight ? !!s_world->battle : !!s_world->town);
 		if (s_pw != w || s_ph != h || s_pmap != shown || s_pic != p) s_pic.swap(p), s_pno++; // (often nothing changed)
 		s_pw = w, s_ph = h, s_pmap = shown, g_battle_shown = fight && shown, g_town_shown = !fight && shown;
@@ -1013,6 +1021,7 @@ void record_picture(const uint32_t* px, int w, int h, int pitch)
 	if (g_battle_shown || g_town_shown) { g_battle_shown = g_town_shown = false; if (before) scene_publish(before); }
 	{
 		std::lock_guard<std::mutex> l(s_mx);
+		s_moves.clear();
 		s_pic.resize((size_t)w * h);
 		for (int y = 0; y < h; y++) memcpy(&s_pic[(size_t)y * w], (const char*)px + y * pitch, w * 4);
 		if (s_world) {
@@ -1041,11 +1050,13 @@ static bool known()
 	for (auto& f : F) if (IsBadReadPtr((void*)f[0], 4) || (at<uint32_t>(f[0]) != f[1] && (at<uint8_t>(f[0]) & 0xfe) != 0xe8)) logf("%x is not as I know it: %08x", f[0], IsBadReadPtr((void*)f[0], 4) ? 0 : at<uint32_t>(f[0])), ok = false;
 	return ok;
 }
+void lettering_init();
 bool record_init()
 {
 	era_init();
 	if (!known() || !(o_draw = (draw_t)hook_over(0x40f350, h_draw))) { logf("this isn't the game I know (HD Mod with HotA 1.8.1, WoG with ERA or Complete): its own picture stays"); return false; } // (over HD Mod's painter)
 	logf("map painter: %p, was %p", h_draw, o_draw);
+	lettering_init();
 	battle_init();
 	return true;
 }

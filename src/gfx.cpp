@@ -153,7 +153,7 @@ static void take_picture(const uint32_t* px, int w, int h) // (the recorder's lo
 		glTextureStorage2D(s_ui, 1, GL_RGBA8, s_uiw = w, s_uih = h);
 	}
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-	glTextureSubImage2D(s_ui, 0, 0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, px);
+	glTextureSubImage2D(s_ui, 0, 0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, lettering_prepare(px, w, h));
 }
 
 static void save_png(GLuint tex, int w, int h, const char* path, int mode) // 0 colour (rows bottom up), 1 normal, 2 depth, 3 upright
@@ -241,6 +241,9 @@ static DWORD WINAPI render_thread(void*)
 	bool map = false;
 	for (;;) {
 		int pw, ph;
+		static int textMode = -1;
+		const int mode = g_bare || !lettering_ready() ? 0 : cfg.truetype;
+		if (mode != textMode) pic = 0, textMode = mode;
 		const bool fresh = scene_picture(pic, pw, ph, map, take_picture);
 		if (!s_ui) { Sleep(5); continue; }
 		const double now = ::now();

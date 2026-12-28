@@ -740,6 +740,7 @@ void battle_picture(std::vector<uint32_t>& px, int w, int h)
 		}
 		if (!i) m.X = room ? (w - m.w) / 2 : m.x, m.Y = room ? h - m.h : m.y;
 		else m.X = m.x < s_x0 ? 6 + m.x - left : w - 6 - right + m.x, m.Y = 6 + m.y - top[m.x > s_x0];
+		record_panel(m.x, m.y, m.w, m.h, m.X, m.Y);
 		for (int y = 0; y < m.h; y++) for (int x = 0; x < m.w; x++) {
 			const int sx = m.x + x, sy = m.y + y;
 			uint32_t& c = m.px[(size_t)y * m.w + x];

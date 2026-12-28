@@ -138,6 +138,9 @@ double now();
 void scene_publish(std::shared_ptr<World> w);
 bool tag_blit(const char* pic, int sx, int sy, int w, int h, const void* to, int x, int y);
 bool record_init();                        // (the game's thread) hooks, once the other mods have theirs; false: not the game I know
+struct PanelMove { int x, y, w, h, dx, dy; };
+void record_panel(int x, int y, int w, int h, int dstX, int dstY);
+const std::vector<PanelMove>& picture_panels(); // during scene_picture, under the recorder lock
 void record_picture(const uint32_t* px, int w, int h, int pitch); // the game shows a picture
 std::shared_ptr<World> scene_latest();     // (any thread)
 bool scene_hit(const World& w, const struct Camera& c, float u, float v, float& x, float& y); // (the game's thread) what stands at a point of the view: that pixel's place on the game's flat map

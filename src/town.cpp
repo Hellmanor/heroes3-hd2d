@@ -758,6 +758,7 @@ void town_picture(std::vector<uint32_t>& px, int w, int h)
 	auto at_ = [&](int x, int y) { x += sx, y += sy; return x >= 0 && y >= 0 && x < w && y < h ? px[(size_t)y * w + x] & 0xffffff : 0u; };
 	float dim = 1;
 	s_panel = { (w - W) / 2, h - H, W, H };
+	if (!whole) record_panel(sx, sy, W, H, s_panel.x, s_panel.y);
 	g_town_panel = !whole;
 	const int first = std::max((int)over.size() - 8, 0); // (the topmost)
 	for (int i = first; i < (int)over.size(); i++) g_town_win[i - first] = { over[i].x, over[i].y, over[i].w, over[i].h };
