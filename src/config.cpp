@@ -9,6 +9,7 @@ Config cfg;
 #define H(label) { nullptr, label, nullptr, 0, 0, nullptr, nullptr, nullptr }
 const Opt OPTS[] = {
 	H("Picture"),
+	I(capture_window, "Full-screen window capture", "Supply the rendered picture to PrintWindow clients in full screen. Copying frames to the CPU can cost performance.", 0, 1, nullptr),
 	I(on, "HD picture", "Off: the game's own flat picture (Ctrl+Shift+O switches)", 0, 1, nullptr),
 	I(window_mode, "Display mode", "F4 toggles the framed window. Borderless uses the current desktop resolution.", 0, 3, "Follow HD Mod\0Windowed\0Borderless\0Borderless (taskbar visible)\0"),
 	I(era_hd, "ERA HD graphics", "Use matching artwork from era_hd.pack. Restart the game to apply changes.", 0, 1, nullptr),

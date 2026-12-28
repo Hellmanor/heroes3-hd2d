@@ -254,6 +254,17 @@ static LRESULT CALLBACK message(HWND h, UINT m, WPARAM w, LPARAM l)
 		town_tooltip_message(m);
 		if (m == WM_APP + 432) return 0;
 	}
+	// PrintWindow can redirect WM_PAINT instead of sending WM_PRINT.
+	if (cfg.capture_window && m == WM_PAINT && s_known && FULL) {
+		PAINTSTRUCT paint;
+		HDC dc = BeginPaint(h, &paint);
+		if (dc) gfx_print(dc);
+		EndPaint(h, &paint);
+		return 0;
+	}
+	// Clients can also request a direct copy into their own DC.
+	if (cfg.capture_window && (m == WM_PRINTCLIENT || (m == WM_PRINT && (l & PRF_CLIENT))) && s_known && FULL &&
+		gfx_print((HDC)w)) return 0;
 	if (s_switch && m == s_switch) {
 		if (cfg.window_mode >= 2) s_borderless = cfg.window_mode;
 		full_screen(cfg.window_mode ? cfg.window_mode >= 2 : s_launcher_full);

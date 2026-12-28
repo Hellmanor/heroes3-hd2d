@@ -98,6 +98,8 @@ The biggest ones since the first release:
 | **Middle mouse button** | turns the view in battles; twice puts it back |
 | **F11** | screenshot, into the `Screenshots` folder |
 
+If a full-screen window capture is blank or frozen, try **Ctrl+O > Picture > Full-screen window capture**. This supplies the finished image to Windows PrintWindow clients on request. Copying frames to the CPU costs performance during capture. Recorders using other capture methods may behave differently.
+
 ## Good to know
 
 - Online play is untested. Please leave it out of ranked and tournament games.

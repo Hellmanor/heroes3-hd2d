@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <future>
 #include <mutex>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb/stb_image_write.h>
@@ -215,6 +216,51 @@ static void record_frame(int w, int h, double now) // (s_final is bound)
 	s_rec_at = 0, s_rec_off = 0, s_rec_off = next - ::now();
 }
 static std::string s_dump_base;
+// Only the render thread can read the OpenGL picture. Give the window
+// thread its own copy, never the caller's short-lived device context.
+struct PrintFrame { int w, h; std::vector<uint32_t> bgra; };
+static std::mutex s_print_mx;
+static std::shared_ptr<std::promise<PrintFrame>> s_print;
+
+bool gfx_print(HDC dc)
+{
+	RECT client;
+	if (!dc || !GetClientRect(g_hwnd, &client) || !client.right || !client.bottom) return false;
+	auto request = std::make_shared<std::promise<PrintFrame>>();
+	auto result = request->get_future();
+	{
+		std::lock_guard<std::mutex> lock(s_print_mx);
+		if (s_print) return false;
+		s_print = request;
+	}
+	if (result.wait_for(std::chrono::milliseconds(200)) != std::future_status::ready) {
+		std::lock_guard<std::mutex> lock(s_print_mx);
+		if (s_print == request) s_print.reset();
+		return false;
+	}
+	auto frame = result.get();
+	BITMAPINFO info = {};
+	info.bmiHeader = { sizeof(BITMAPINFOHEADER), frame.w, frame.h, 1, 32, BI_RGB };
+	RECT r = picture_in(client.right, client.bottom);
+	if (r.left || r.top) PatBlt(dc, 0, 0, client.right, client.bottom, BLACKNESS);
+	return StretchDIBits(dc, r.left, r.top, r.right - r.left, r.bottom - r.top,
+		0, 0, frame.w, frame.h, frame.bgra.data(), &info, DIB_RGB_COLORS, SRCCOPY) > 0;
+}
+
+static void print_frame(int w, int h)
+{
+	std::shared_ptr<std::promise<PrintFrame>> request;
+	{
+		std::lock_guard<std::mutex> lock(s_print_mx);
+		request.swap(s_print);
+	}
+	if (!request) return;
+	PrintFrame frame{ w, h };
+	frame.bgra.resize((size_t)w * h);
+	glGetTextureImage(s_final.tex[0], 0, GL_BGRA, GL_UNSIGNED_BYTE, w * h * 4, frame.bgra.data());
+	request->set_value(std::move(frame));
+}
+
 static void save_layer(GLuint tex, int w, int h, const char* name, int mode)
 {
 	std::string p = s_dump_base;
@@ -324,6 +370,7 @@ static DWORD WINAPI render_thread(void*)
 			logf("dumped %s; %s", dump.c_str(), hd_stats().c_str());
 			SetEvent(s_dump_done);
 		}
+		if (cfg.capture_window) print_frame(w, h);
 		hd_prof("menu");
 		if (g_test) record_frame(w, h, now);
 		static const bool bench = getenv("H3HD_BENCH") != nullptr;

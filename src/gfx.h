@@ -18,6 +18,7 @@ GLuint gl_program(const char* name, std::initializer_list<std::pair<GLenum, std:
 inline GLint L(GLuint p, const char* n) { return glGetUniformLocation(p, n); }
 
 void gfx_start();                          // the game's window is there
+bool gfx_print(HDC dc);
 void gfx_dump(const char* path, int what, bool wait = true); // (any thread) saves the next picture: 0 the screen, 1 + the layers under it
 void gfx_record(const char* path, int n, float fps); // (test) a clip, raw; gfx_recording: pictures still to come
 int gfx_recording();
