@@ -84,7 +84,14 @@ void main() {
 		float mismatch = smoothstep(1.0, 6.0, length(v.xy + v.zw));
 		vec2 d = mix(v.xy, -v.zw, phase);
 		float t = mix(phase, smoothstep(0.15, 0.85, phase), mismatch);
-		c = mix(pixel(0, p - phase * d), pixel(1, p + (1.0 - phase) * d), t);
+		// A dissolve leaves unmatched limbs at half coverage. The outline
+		// filter then turns small flow errors into holes. Warp one silhouette
+		// and blend colour only where both endpoints contribute.
+		vec4 fromPose = pixel(0, p - phase * d);
+		vec4 toPose = pixel(1, p + (1.0 - phase) * d);
+		vec4 blended = mix(fromPose, toPose, t);
+		float coverage = phase < 0.5 ? fromPose.a : toPose.a;
+		c = blended * (coverage / max(blended.a, 1e-6));
 		if (rim == 0) {
 			// Block motion from a waving flag must not drag the wall underneath.
 			vec4 a = pixel(0, p), b = pixel(1, p);
