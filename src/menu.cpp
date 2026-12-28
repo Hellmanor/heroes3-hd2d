@@ -10,9 +10,10 @@
 bool g_menu;
 static std::mutex s_mx;
 static bool s_ready;
-static ImFont* s_numbers;
-static int s_text;
 static float s_ui = 1;
+static ImFont* s_numbers;
+static ImFont* s_serif;
+static int s_text;
 static POINT s_mouse;
 
 static ImGuiKey key_of(WPARAM w)
@@ -53,6 +54,7 @@ void menu_open(bool on)
 	g_menu = on;
 }
 
+void lettering_fonts(ImFont*, ImFont*, ImFont*);
 static void fonts(float scale)
 {
 	ImGuiIO& io = ImGui::GetIO();
@@ -79,6 +81,12 @@ static void fonts(float scale)
 	}
 	static const ImWchar digits[] = { '0', '9', 0 };
 	s_numbers = s_text ? load("seguisb.ttf", 28, digits) : nullptr;
+	static const ImWchar letters[] = { 32, 255, 0x100, 0x17f, 0x400, 0x45f, 0x2010, 0x203a, 0 };
+	fc.OversampleH = 3, fc.OversampleV = 2;
+	fc.RasterizerMultiply = 1.14f;
+	s_serif = load("georgiab.ttf", 22, letters);
+	fc.RasterizerMultiply = 1.26f;
+	lettering_fonts(load("seguisb.ttf", 16, letters), load("georgia.ttf", 20, letters), s_serif);
 	ImGuiStyle& st = ImGui::GetStyle();
 	st = ImGuiStyle();
 	ImGui::StyleColorsDark();
@@ -99,7 +107,7 @@ static void labels(const World& f, int w, int h)
 		const float X = floorf(u * w), Y = floorf(v * h);
 		char t[16];
 		sprintf_s(t, "%d", l.n);
-		ImFont* font = s_numbers ? s_numbers : ImGui::GetFont();
+		ImFont* font = cfg.truetype && s_serif ? s_serif : s_numbers ? s_numbers : ImGui::GetFont();
 		const ImVec2 e = font->CalcTextSizeA(size, 1e9f, 0, t);
 		const float a = std::max(floorf(e.x / 2 + size * .4f), size * .95f), b = floorf(size * .56f), k = std::max(size / 14, 1.f);
 		bool seen = true;
@@ -175,7 +183,7 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 		if (!g_menu) config_save();
 	}
 	const bool fight = on && on->battle && !on->battle->labels.empty(), named = on && !on->battle && on->tags;
-	if (!g_menu && !fight && !named) return;
+	if (!g_menu && !fight && !named && !lettering_visible()) return;
 	std::lock_guard<std::mutex> l(s_mx);
 	const float scale = std::clamp(h / 1080.f, 1.f, 4.f);
 	const bool resize = !s_ready || scale != s_ui || s_text != cfg.clear_text;
@@ -198,6 +206,7 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 	io.AddMousePosEvent((float)s_mouse.x, (float)s_mouse.y);
 	ImGui_ImplOpenGL3_NewFrame();
 	ImGui::NewFrame();
+	lettering_draw(w,h);
 	if (fight) labels(*on, w, h);
 	if (named) tags(*on, k);
 	if (!g_menu) { ImGui::Render(), ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData()); return; }
