@@ -262,11 +262,22 @@ static PatchVar* WINAPI h_var(void* p, const char* name)
 	}
 	return v;
 }
-static void take_mode()
+static void*** patcher()
 {
 	HMODULE m = GetModuleHandleA("patcher_x86.dll");
 	auto get = m ? (void***(WINAPI*)())GetProcAddress(m, "_GetPatcherX86@0") : nullptr;
-	void*** p = get ? get() : nullptr;
+	return get ? get() : nullptr;
+}
+int* hd_var(const char* name) // HD Mod's own parts tell each other things this way; whoever comes first makes it
+{
+	void*** p = patcher();
+	PatchVar* v = p ? ((PatchVar*(WINAPI*)(void*, const char*))(*p)[13])(p, name) : nullptr;
+	if (p && !v) v = ((PatchVar*(WINAPI*)(void*, const char*, int))(*p)[12])(p, name, 0);
+	return v ? v->value() : nullptr;
+}
+static void take_mode()
+{
+	void*** p = patcher();
 	DWORD old;
 	if (!p || !VirtualProtect(&(*p)[13], 4, PAGE_EXECUTE_READWRITE, &old)) { logf("HD Mod's graphics mode: not found, it has to be 4 in era.ini"); return; }
 	(void*&)o_var = (*p)[13], (*p)[13] = h_var; // VarFind

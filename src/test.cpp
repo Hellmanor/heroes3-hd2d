@@ -7,7 +7,7 @@
 #include <mutex>
 
 static HANDLE s_shot_done;
-static std::string s_shot;
+static std::string s_shot, s_gl;
 static std::mutex s_mx;
 static volatile LONG s_frames;
 static DWORD s_main;
@@ -29,6 +29,7 @@ static void test_frame(const uint32_t* px, int w, int h)
 	SetEvent(s_shot_done);
 }
 
+static int s_dpi = -9; // how Windows sees the game's thread when it asks for the mouse
 static POINT window_mouse() // s_mouse is in the game's pixels, the window may be larger
 {
 	RECT r;
@@ -385,6 +386,26 @@ static std::string command(char* line)
 		ResumeThread(t), CloseHandle(t);
 		return out + callers(st.data());
 	}
+	if (o == "gl") {
+		{ std::lock_guard<std::mutex> l(s_mx); s_gl = a; }
+		if (WaitForSingleObject(s_shot_done, 4000)) return "no frame";
+		return "ok";
+	}
+	if (o == "size") { // size W H: the window's inside, in the screen's own pixels
+		const auto was = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+		RECT w, c;
+		GetWindowRect(g_hwnd, &w), GetClientRect(g_hwnd, &c);
+		SetWindowPos(g_hwnd, nullptr, 0, 0, atoi(a) + (w.right - w.left) - c.right, atoi(b) + (w.bottom - w.top) - c.bottom, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+		GetClientRect(g_hwnd, &c), SetThreadDpiAwarenessContext(was);
+		sprintf(out, "%ldx%ld aware %d", c.right, c.bottom, GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(g_hwnd)));
+		return out;
+	}
+	if (o == "dpi") { // how Windows sees the process, the game's thread and its window: 0 unaware (enlarged by Windows), 1 the main screen's, 2 each screen's
+		int v = -1;
+		((HRESULT(WINAPI*)(HANDLE, int*))GetProcAddress(LoadLibraryA("shcore"), "GetProcessDpiAwareness"))(nullptr, &v);
+		sprintf(out, "process %d, thread %d, window %d", v, s_dpi, GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(g_hwnd)));
+		return out;
+	}
 	if (o == "quit") TerminateProcess(GetCurrentProcess(), 0);
 	return "what?";
 }
@@ -419,7 +440,7 @@ static void replace(const char* mod, const char* name, void* to)
 }
 static BOOL WINAPI t_true1(const void*) { return TRUE; }
 static BOOL WINAPI t_setpos(int, int) { return TRUE; }
-static BOOL WINAPI t_getpos(POINT* p) { *p = s_mouse; if (g_hwnd) *p = window_mouse(), ClientToScreen(g_hwnd, p); return TRUE; }
+static BOOL WINAPI t_getpos(POINT* p) { if (g_hwnd && GetCurrentThreadId() == GetWindowThreadProcessId(g_hwnd, nullptr)) s_dpi = GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext()); *p = s_mouse; if (g_hwnd) *p = window_mouse(), ClientToScreen(g_hwnd, p); return TRUE; }
 static HWND WINAPI t_fore() { return s_away ? GetDesktopWindow() : g_hwnd; }
 static SHORT WINAPI t_key(int vk) { return s_down[vk & 255] ? (SHORT)0x8001 : 0; }
 static int WINAPI t_box(HWND, LPCSTR t, LPCSTR c, UINT type) { logf("MESSAGE BOX: %s: %s", c ? c : "", t ? t : ""); return (type & 15) >= MB_YESNOCANCEL && (type & 15) <= MB_YESNO ? IDNO : IDOK; }
@@ -450,6 +471,46 @@ static DWORD WINAPI silence(void*) // should any way be left: no test at all rat
 static int WINAPI t_sock3(UINT, const void*, int) { logf("network: refused"); return -1; }
 static int WINAPI t_sock2(UINT, int) { return -1; }
 static LONG WINAPI t_regset(HKEY, LPCSTR, DWORD, DWORD, const BYTE*, DWORD) { return 0; }
+
+// H3HD_ASLEEP: the game as it is without us. "gl FILE": the frame HD Mod's own OpenGL renderer shows next (width, height, RGB from below)
+static BOOL WINAPI t_swap(HDC dc)
+{
+	if (const HWND w = WindowFromDC(dc)) g_hwnd = GetAncestor(w, GA_ROOT);
+	InterlockedIncrement(&s_frames);
+	std::lock_guard<std::mutex> l(s_mx);
+	if (!s_gl.empty()) {
+		int32_t v[4] = {}, h[4] = {};
+		glGetIntegerv(GL_VIEWPORT, v);
+		h[0] = v[0] * 2 + v[2], h[1] = v[1] * 2 + v[3], h[2] = v[2], h[3] = v[3]; // (the picture is in the middle)
+		std::vector<uint8_t> px((size_t)h[0] * h[1] * 3);
+		glPixelStorei(GL_PACK_ALIGNMENT, 1), glReadBuffer(GL_BACK);
+		glReadPixels(0, 0, h[0], h[1], GL_RGB, GL_UNSIGNED_BYTE, px.data());
+		if (FILE* o = fopen(s_gl.c_str(), "wb")) fwrite(h, 4, 4, o), fwrite(px.data(), 1, px.size(), o), fclose(o);
+		s_gl.clear();
+		SetEvent(s_shot_done);
+	}
+	static const auto swap = (BOOL(WINAPI*)(HDC))GetProcAddress(LoadLibraryA("opengl32"), "wglSwapBuffers"); // (gdi32's own only passes it on)
+	return swap(dc);
+}
+static LONG WINAPI t_mode(const void*, DWORD) { logf("display mode: refused"); return DISP_CHANGE_SUCCESSFUL; }
+static LONG WINAPI t_mode5(const void*, void*, HWND, DWORD, void*) { logf("display mode: refused"); return DISP_CHANGE_SUCCESSFUL; }
+
+static HICON(WINAPI* o_icon)(PICONINFO);
+static HICON WINAPI t_icon(PICONINFO i)
+{
+	BITMAP m = {};
+	GetObjectA(i->hbmColor ? i->hbmColor : i->hbmMask, sizeof m, &m);
+	BITMAPINFO b = { { sizeof(BITMAPINFOHEADER), m.bmWidth, -m.bmHeight, 1, 32 } };
+	std::vector<uint32_t> px((size_t)m.bmWidth * m.bmHeight);
+	const HDC dc = GetDC(nullptr);
+	GetDIBits(dc, i->hbmColor ? i->hbmColor : i->hbmMask, 0, m.bmHeight, px.data(), &b, DIB_RGB_COLORS), ReleaseDC(nullptr, dc);
+	int x0 = 999, y0 = 999, x1 = 0, y1 = 0;
+	for (int y = 0; y < m.bmHeight; y++) for (int x = 0; x < m.bmWidth; x++) if (px[(size_t)y * m.bmWidth + x] >> 24) x0 = std::min(x0, x), x1 = std::max(x1, x + 1), y0 = std::min(y0, y), y1 = std::max(y1, y + 1);
+	static int n;
+	if (n++ < 60) logf("cursor: %ldx%ld, what is seen of it %d,%d to %d,%d, points at %lu,%lu", m.bmWidth, m.bmHeight, x0, y0, x1, y1, i->xHotspot, i->yHotspot);
+	return o_icon(i);
+}
+static HCURSOR WINAPI t_cursor(HINSTANCE, int x, int y, int w, int h, const void*, const void*) { logf("CreateCursor %d,%d %dx%d", x, y, w, h); return nullptr; }
 
 static LONG WINAPI on_crash(EXCEPTION_POINTERS* e)
 {
@@ -497,6 +558,16 @@ static void test_init()
 	replace("ws2_32", "bind", t_sock3);
 	replace("ws2_32", "listen", t_sock2);
 	replace("advapi32", "RegSetValueExA", t_regset);
+	for (const char* n : { "ChangeDisplaySettingsA", "ChangeDisplaySettingsW" }) replace("user32", n, t_mode); // (it would be the user's screen too)
+	for (const char* n : { "ChangeDisplaySettingsExA", "ChangeDisplaySettingsExW" }) replace("user32", n, t_mode5);
+	if (getenv("H3HD_CURSORS")) {
+		(void*&)o_icon = hook((uint32_t)GetProcAddress(GetModuleHandleA("user32"), "CreateIconIndirect"), t_icon, 5);
+		replace("user32", "CreateCursor", t_cursor);
+	}
+	if (const char* e = getenv("H3HD_ASLEEP")) {
+		if (sscanf(e, "%dx%d", &g_game_w, &g_game_h) == 2) s_fw = g_game_w, s_fh = g_game_h;
+		replace("gdi32", "SwapBuffers", t_swap);
+	}
 	CloseHandle(CreateThread(nullptr, 0, pipe_thread, nullptr, 0, nullptr));
 }
 static const Tests s_tests = { test_init, test_frame };

@@ -201,6 +201,7 @@ bool camera_pick(const Camera& c, const Land& l, float u, float v, float& x, flo
 
 // input.cpp
 void full_screen_init();
+int* hd_var(const char* name);
 void input_init(bool known);
 void request_window_mode();
 bool window_message(UINT m, WPARAM w, LPARAM l); // ours
