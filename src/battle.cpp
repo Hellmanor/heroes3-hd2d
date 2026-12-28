@@ -321,9 +321,19 @@ static void pcx8(char* p, int sx, int sy, int w, int h, void* buf, int x, int y,
 		}
 }
 // The panels of HD Mod and of ERA's plugins beside the field: heroes, spells, the turns to come. Some are drawn in pieces, one below the other, and a frame around them
-static void panel(int x, int y, int w, int h, const void* buf, int W, int H, int pitch)
+static void panel(int x, int y, int w, int h, const void* buf, int W, int H, int pitch, bool gone = false) // gone: what was under one comes back
 {
 	if (buf != *(void**)(SCREEN + 0x30) || w < 50 || w > 100 || h < 60 || !battle_on() || (x + w > s_x0 && x < s_x0 + PAINT_W) || x < 0 || y < 0 || x + w > W || y + h > H) return;
+	if (gone) {
+		for (size_t i = 1; i < s_moved.size();) {
+			Moved& m = s_moved[i];
+			const int end = m.y + m.h;
+			if (x > m.x || x + w < m.x + m.w || y >= end || y + h < end) i++;
+			else if (y > m.y) m.h = y - m.y, m.px.resize((size_t)m.w * m.h), i++; // (a creature's, right below its hero's)
+			else s_moved.erase(s_moved.begin() + i);
+		}
+		return;
+	}
 	std::vector<uint32_t> sign;
 	for (int i = 0; i < w; i += 5) sign.push_back(((uint32_t*)((char*)buf + (y + 1) * pitch))[x + i] & 0xffffff);
 	Moved p = { x, y, w, h, 0, 0 };
@@ -355,7 +365,7 @@ static void __fastcall h_pcx8(char* p, int, int sx, int sy, int w, int h, void* 
 static void __fastcall h_pcx16(char* p, int, int sx, int sy, int w, int h, void* buf, int x, int y, int W, int H, int pitch, int key)
 {
 	if (tag_blit(p, sx, sy, w, h, buf, x, y)) return;
-	if (w < 1 || h < 1 || !to_field(buf, x, y, w, h) || !ours()) { o_pcx16(p, sx, sy, w, h, buf, x, y, W, H, pitch, key), panel(x, y, w, h, buf, W, H, pitch); return; }
+	if (w < 1 || h < 1 || !to_field(buf, x, y, w, h) || !ours()) { o_pcx16(p, sx, sy, w, h, buf, x, y, W, H, pitch, key), panel(x, y, w, h, buf, W, H, pitch, !p[4]); return; } // (panels have names)
 	// the field itself, or what was under something that moves on
 	for (int j = std::max(y, s_y0); j < std::min({ y + h, s_y0 + PAINT_H, H }); j++) {
 		uint32_t* r = (uint32_t*)((char*)buf + j * pitch);
