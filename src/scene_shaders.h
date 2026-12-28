@@ -665,7 +665,7 @@ void main()
 	}
 	float a = clamp((c.a - 0.5) / clamp(mag * 0.8, 0.12, 1.0) + 0.5, 0.0, 1.0); // outlines: a pixel of softness however far the art is enlarged
 	// Intermediate poses already have filtered coverage from the motion pass.
-	if (v_c.z < 0.0) a = clamp(c.a, 0.0, 1.0);
+	if (v_c.z < 0.0) a = smoothstep(0.12, 0.88, c.a);
 	if (v_line.a > 0.0 && a < 0.996) { // chosen, or under the mouse
 		float near_ = 0.0;
 		for (int k = 0; k < 12; k++) { float an = float(k) * 0.5235988; near_ = max(near_, atlas(t + vec2(cos(an), sin(an)) * 1.7).a); }

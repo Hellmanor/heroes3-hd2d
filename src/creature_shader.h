@@ -51,7 +51,12 @@ void main() {
 	if (phase == 0.0) {
 		if (any(greaterThanEqual(id, tiles))) return;
 		vec2 p = vec2(id * 8) + 4.0;
-		imageStore(flowOut, id, vec4(motion(0, p), motion(1, p)));
+		// One displacement per pair keeps the trajectory linear. Reject
+		// contradictory block matches instead of stretching narrow limbs.
+		vec2 fwd = motion(0, p), back = motion(1, p);
+		vec2 delta = 0.5 * (fwd - back);
+		float trust = 1.0 - smoothstep(1.0, 5.0, length(fwd + back));
+		imageStore(flowOut, id, vec4(delta * trust, 0.0, 0.0));
 		return;
 	}
 	if (any(greaterThanEqual(id, size + 8))) return;
@@ -79,26 +84,20 @@ void main() {
         c = mix(pixel(0,p),pixel(1,p),phase);
     } else if (all(greaterThanEqual(p, vec2(rim))) && all(lessThan(p, vec2(size) - float(rim)))) {
 		vec2 uv = clamp(p / 8.0, vec2(0.5), vec2(tiles) - 0.5) / vec2(textureSize(u_flow, 0).xy);
-		vec4 v = textureLod(u_flow, vec3(uv, layer), 0.0);
-		// Prefer the nearer pose where forward and backward estimates disagree.
-		float mismatch = smoothstep(1.0, 6.0, length(v.xy + v.zw));
-		vec2 d = mix(v.xy, -v.zw, phase);
-		float t = mix(phase, smoothstep(0.15, 0.85, phase), mismatch);
-		// A dissolve leaves unmatched limbs at half coverage. The outline
-		// filter then turns small flow errors into holes. Warp one silhouette
-		// and blend colour only where both endpoints contribute.
-		vec4 fromPose = pixel(0, p - phase * d);
-		vec4 toPose = pixel(1, p + (1.0 - phase) * d);
-		vec4 blended = mix(fromPose, toPose, t);
-		float coverage = phase < 0.5 ? fromPose.a : toPose.a;
-		c = blended * (coverage / max(blended.a, 1e-6));
+		vec2 d = textureLod(u_flow, vec3(uv, layer), 0.0).xy;
+		// Sample colour and coverage together from the nearer pose. Keep
+		// subpixel travel, but reduce bilinear softening at texel centres.
+		int pose = phase < 0.5 ? 0 : 1;
+		vec2 q = p + (float(pose) - phase) * d;
+		vec2 f = fract(q - 0.5);
+		c = pixel(pose, q + smoothstep(vec2(0), vec2(1), f) - f);
 		if (rim == 0) {
 			// Block motion from a waving flag must not drag the wall underneath.
 			vec4 a = pixel(0, p), b = pixel(1, p);
 			if (all(equal(a, b)) && a.a > 0.99) c = a;
 			else if (min(a.a, b.a) > 0.99 && c.a < 1.0) {
 				// Preserve shared coverage even if the flow samples outside the silhouette.
-				c += (1.0 - c.a) * mix(a, b, phase);
+				c += (1.0 - c.a) * (pose == 0 ? a : b);
 			}
 		}
 	}
