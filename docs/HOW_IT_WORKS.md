@@ -63,6 +63,7 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Picture | `dlss` | 1 | 0 off, 1 native, 2 quality, 3 balanced, 4 performance, 5 ultra performance | Upscaling. NVIDIA DLSS (RTX cards) or AMD FSR; the button above gets their files |
 | Picture | `upscaler` | 0 | 0 automatic, 1 nvidia dlss, 2 amd fsr | Upscaler. Automatic: DLSS if it can run, else FSR |
 | Picture | `dlss5` | 0 | 0 or 1 | DLSS 5 neural rendering. Unofficial; needs your own copy of NVIDIA's nvngx_dlssnr.dll |
+| Picture | `nr_stability` | 0 | 0 to 1 | Flicker reduction. With DLSS 5; 0: off |
 | Picture | `taa` | 1 | 0 or 1 | Anti-aliasing (TAA). When upscaling is off or missing |
 | Picture | `sharpen` | 0.27 | 0 to 1 | Sharpening |
 | Picture | `smooth` | 1 | 0 or 1 | Smooth motion. Heroes and scrolling between two of the game's steps |
@@ -79,9 +80,12 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Battles | `battle_hexes` | 2 | 0 to 2 | Hexagons. How strongly the grid and reachable hexes shine |
 | Battles | `battle_grass` | 0.99 | 0 to 2 | Grass |
 | Towns | `town` | 1 | 0 or 1 | Towns in 3D. Off: the game's own picture. Towns that a mod paints stay as the mod shows them |
+| Towns | `town_size` | 1 | 0.4 to 1 | Town size. Less than 1: the whole town screen smaller, in the middle |
+| Towns | `town_ui` | 1 | 1 to 2.5 | Window and panel size. The building windows and the army panel in a town |
 | Towns | `town_sway` | 1 | 0 to 2 | Slow camera movement. 0: the camera stands still |
 | Towns | `town_follow` | 1 | 0 to 2 | Camera follows the mouse. 0: it doesn't |
 | Towns | `town_dusk` | 0.7 | 0 to 1 | Evening. How dark the last two days of the week get, with lit windows; 0: always day |
+| Towns | `town_light` | 0 | 0 weekly cycle, 1 day, 2 evening | Town lighting |
 | Towns | `town_sun` | 0 | -180 to 180 | Sun direction. Turned from where each town's painter had it, degrees |
 | Towns | `town_life` | 1 | 0 to 2 | Birds, snow, embers |
 | Towns | `town_smoke` | 1 | 0 to 2 | Smoke and mist |

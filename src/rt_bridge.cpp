@@ -242,7 +242,7 @@ bool rt_ready(int w, int h, int ow, int oh, int fw, int fh)
 		s_map = s_go = s_ack = s_proc = nullptr;
 		s_frame = 0;
 		s_dead = false;
-		CopyFileA((g_dir + "h3rt.log").c_str(), (g_dir + "h3rt-previous.log").c_str(), FALSE);
+		CopyFileA((g_own + "h3rt.log").c_str(), (g_own + "h3rt-previous.log").c_str(), FALSE);
 		logf("h3rt: restarting helper once after failure");
 	}
 	if (s_dead || !start()) return false;
