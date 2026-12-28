@@ -38,7 +38,7 @@ more and click *Remove* first. The mod has [its own page](https://github.com/fla
 ## What it looks like
 
 <p align="center">
-  <img src="docs/media/before-after.webp" width="820" alt="Islands, lava, snow and rough land, each as the original game draws it and then in 3D">
+  <img src="docs/media/before-after.webp" width="820" alt="Islands in the sea, first as the original game draws them, then in 3D">
 </p>
 
 The map has real perspective, hills with shadows, a sea with waves and reflections, and volcanoes that smoke. Slow, rolling smoke covers what you haven't explored, or a starry sky
@@ -47,8 +47,10 @@ whole screen, and late in the week it gets dark and the windows light up. Ray tr
 
 | <img src="docs/media/town.webp" width="400" alt="Fortress, lit by its fires"> | <img src="docs/media/bulwark.webp" width="400" alt="Bulwark under its northern lights"> |
 |:---:|:---:|
-| <img src="docs/media/battle.webp" width="400" alt="A battle on lava ground, the camera turning around it"> | <img src="docs/media/complete-siege.webp" width="400" alt="An army before the walls and towers of a castle, in Complete"> |
-| <img src="docs/media/wog-map.webp" width="400" alt="A Wake of Gods map with forests, snowy mountains and a lake"> | <img src="docs/media/wog-battle.webp" width="400" alt="A Wake of Gods battle in a misty swamp"> |
+| <img src="docs/media/islands.webp" width="400" alt="Volcanoes smoking on islands of lava, with sand and snow around them"> | <img src="docs/media/light.webp" width="400" alt="The sunlight is turned down in the settings until only the fires glow, and up again"> |
+| <img src="docs/media/wog-fight.webp" width="400" alt="A spell and a charge in a Wake of Gods battle, then the camera turns around it"> | <img src="docs/media/complete-siege.webp" width="400" alt="An army before the walls and towers of a castle, in Complete"> |
+
+You can change nearly all of it while you play. **Ctrl+O** opens the settings: pick one of five presets, or set the sun, the water, the smoke and the camera yourself.
 
 The creatures, heroes, buildings, spells and the interface are the game's own pictures. What had no picture, or only a flat one, is made in code: the trees and rocks around
 a battlefield, the siege castles, the water, the smoke and the weather. No art was made or upscaled by AI.
@@ -57,16 +59,17 @@ a battlefield, the siege castles, the water, the smoke and the weather. No art w
 
 The biggest ones since the first release:
 
+- Five graphics presets at the top of the settings, from the original look to everything switched on, and a button to undo them.
+- Creatures, heroes, flags and buildings can move more smoothly, with poses worked out between the original ones.
+- For slower cards: an FPS limit, and a 3D resolution that follows your frame rate. In the background the game draws less, and nothing while it is minimized.
+- New looks to choose from: borders and drifting mist for the map, six ways to enlarge the old art (none of them AI), sharp texts in a Windows font, a starry sky over the unexplored.
+- The settings are in Polish if Horn of the Abyss is.
 - Everything is much sharper on screens where Windows' display scaling is above 100 %, as on most 4K monitors.
-- Shadows fall the same way everywhere on the map and in battles.
-- The camera no longer jumps when you tilt or zoom it, and heroes walk again instead of gliding.
+- Shadows fall the same way everywhere, the camera no longer jumps when you tilt or zoom it, and heroes walk again instead of gliding.
 - The smoke over unexplored land runs much faster, above all on older graphics cards, and stays puffy however long you play.
-- _Heroes III Complete_ works too, without Horn of the Abyss.
-- _Wake of Gods_ has its own version in ERA's Mod Browser.
+- _Heroes III Complete_ works too, without Horn of the Abyss, and _Wake of Gods_ has its own version in ERA's Mod Browser.
 - DLSS and AMD FSR come with one click in the settings.
-- Volcanoes send up thick, drifting smoke.
-- All twelve towns are closer to their paintings, and their windows glow in the evening.
-- New options: a starry sky over the unexplored, smoother creatures in battles, the scale of the water, the size of the town screen for 4K.
+- All twelve towns are closer to their paintings, their windows glow in the evening, and volcanoes send up thick, drifting smoke.
 - No more crashes on Intel graphics, at the end of battles, and in towns on Linux.
 
 ## Credits
@@ -74,7 +77,8 @@ The biggest ones since the first release:
 - _Heroes of Might and Magic III_ was made by New World Computing and published by The 3DO Company in 1999. [Horn of the Abyss](https://h3hota.com) is by the HotA Crew, and
   so is the Bulwark town in the pictures above. _In the Wake of Gods_ is by the WoG Team, [ERA](https://github.com/ERA-Projects/era-project-eng) by Berserker and the ERA Project, and
   [HD Mod](https://sites.google.com/site/heroes3hd/eng) by Alexander Barinov.
-- The renderer is by flamacore, its AMD FSR support by [nomenon](https://github.com/nomenon).
+- The renderer is by flamacore. [nomenon](https://github.com/nomenon) added AMD FSR and the art filters, and [Hellmanor](https://github.com/Hellmanor) the presets, the smoother animations,
+  the map borders, the Windows font, the frame rate settings and the Polish menu.
 - It uses [Dear ImGui](https://github.com/ocornut/imgui) (Omar Cornut), [GLEW](https://github.com/nigels-com/glew), [stb](https://github.com/nothings/stb) (Sean Barrett) and the NVIDIA DLSS / NGX SDK.
   [H3API](https://github.com/RoseKavalier/H3API) (RoseKavalier) documents the game's structures. The rest is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
@@ -83,7 +87,7 @@ The biggest ones since the first release:
 - Windows 10 or 11, 64-bit, and a graphics card with OpenGL 4.6.
 - Ray tracing needs an NVIDIA RTX 20 series, an AMD RX 6000 or anything later from those two. On Intel it stays off. DLSS needs an RTX card. FSR works on the others.
 - I develop on an RTX 4080 SUPER, where the map runs at about 115 frames a second at 2560×1440 with ray tracing. Other cards are hardly tested, so please tell me how it goes.
-  Integrated graphics are slow. If it stutters, turn off *Ray tracing* first, then lower *3D resolution*.
+  Integrated graphics are slow. If it stutters, turn off *Ray tracing* first, then lower *3D resolution* or let it follow your frame rate, or pick the preset *Classic HD*.
 - Tested with GOG's Complete and HD Mod 5.8, HotA 1.8.1 and the ERA package 2.306. Ubisoft's _HD Edition_ on Steam doesn't work, and neither does the game without HD Mod.
 
 ## Keys
@@ -114,7 +118,11 @@ More to read: [how it works, and every setting](docs/HOW_IT_WORKS.md), [extras](
 
 There is also a version for [VCMI](https://vcmi.eu), the open-source engine for Windows, Linux, Mac and Android. So far it is only
 [source code](https://github.com/flamacore/Heroes3D/tree/3d-graphics) without a download. It has the map, the battles and the sieges in 3D, but not the towns, ray tracing, DLSS or FSR. I want to
-offer it to the [VCMI team](https://github.com/vcmi/vcmi), and whether it becomes part of VCMI is up to them.
+offer it to the [VCMI team](https://github.com/vcmi/vcmi), and whether it becomes part of VCMI is up to them. This is a battle on my phone:
+
+<p align="center">
+  <img src="docs/media/phone.webp" width="500" alt="A battle in VCMI on an Android phone, zoomed with two fingers">
+</p>
 
 ## Legal
 
