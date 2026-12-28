@@ -184,6 +184,28 @@ static bool glowing(const Type& t) // fires, portals, wells, lava, and the creat
 	return false;
 }
 static bool lamps(int type) { return type == 98 || type == 17 || type == 20 || type == 53 || type == 95 || type == 87 || type == 88 || type == 89 || type == 90 || type == 100 || type == 47; } // someone lives there: lit windows after dark
+// Low ground-level props/decals that some map templates leave with flat == 0; force them flat so they never clip in front of heroes.
+static bool is_ground_decal(const Type& t)
+{
+	if (t.visit[0] || t.visit[1]) return false;
+	switch (t.type) {
+	case 118: case 169: // crater
+	case 121: case 172: // frozen lake
+	case 124: case 175: // hole
+	case 132: case 183: // moss
+	case 149: case 193: // sand pit
+	case 154: case 198: // tar pit
+		return true;
+	}
+	return false;
+}
+// HoMM3 8x6 footprint mask bit at offset (dx, dy) from bottom-right anchor (o.x, o.y)
+static bool mask_bit(const uint32_t m[2], int dx, int dy)
+{
+	if (dx < 0 || dx >= 8 || dy < 0 || dy >= 6) return false;
+	const int bit = 47 - dy * 8 - dx;
+	return (m[bit >> 5] >> (bit & 31) & 1) != 0;
+}
 static uint32_t foamed(uint32_t c)
 {
 	const int r = c & 255, g = c >> 8 & 255, b = c >> 16 & 255;
@@ -373,8 +395,9 @@ int shape_add(const Shape& s)
 bool shape_live(int n) { return n >= s_shape_n - MAX_SHAPES + 64; } // (the oldest make room)
 static int shape_for(const Def* d, int g, const Type* t) // t null: a hero or boat, on the middle tile of its lowest row
 {
+	const bool flat = t && (t->flat || is_ground_decal(*t));
 	uint64_t k = name_key(d) * 31 + g;
-	if (t) k ^= ((uint64_t)t->pass[0] << 7 ^ (uint64_t)t->pass[1] << 29) * 0x9e3779b97f4a7c15ull ^ t->flat;
+	if (t) k ^= ((uint64_t)t->pass[0] << 7 ^ (uint64_t)t->pass[1] << 29) * 0x9e3779b97f4a7c15ull ^ (uint64_t)flat;
 	if (auto it = s_shapes.find(k); it != s_shapes.end() && shape_live(it->second)) return shape_slot(it->second);
 	int lo[8], hi[8];
 	const int tw = std::clamp(d->w / 32, 1, 8), th = std::clamp(d->h / 32, 1, 6);
@@ -396,7 +419,7 @@ static int shape_for(const Def* d, int g, const Type* t) // t null: a hero or bo
 				if (px[(size_t)y * q->w + x] > 7) if (const int X = q->x + x, Y = q->y + y; X >= 0 && Y >= 0 && X < d->w && Y < d->h) all[(size_t)Y * d->w + X] = 1;
 	}
 	Shape s;
-	make_shape(s, d->w, d->h, t && t->flat, lo, hi, [&](int x, int u) { return all[(size_t)(d->h - 1 - u) * d->w + x] != 0; });
+	make_shape(s, d->w, d->h, flat, lo, hi, [&](int x, int u) { return all[(size_t)(d->h - 1 - u) * d->w + x] != 0; });
 	return shape_slot(s_shapes[k] = shape_add(s));
 }
 uint32_t scene_no() { static uint32_t no; return ++no; }
@@ -635,6 +658,8 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 		list.push_back(s), order.push_back(k);
 	};
 	// a hero, and what it sits on; its feet: the tile's lower edge. (x, y: map pixels of the tile)
+	struct HeroOrder { int x, y; uint32_t from, to; };
+	std::vector<HeroOrder> placed_heroes;
 	auto hero = [&](int id, float x, float y, int face, int walk, bool active) {
 		const char* h = heroes + id * 0x492;
 		const int owner = *(uint8_t*)(h + 0x22), cls = *(int*)(h + 0x30);
@@ -642,7 +667,8 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 		static const uint8_t GROUP[8] = { 0, 1, 2, 3, 4, 3, 2, 1 };
 		const bool mirror = face > 4;
 		const int g = GROUP[face & 7] + (walk >= 0 ? 5 : 0), f = walk >= 0 ? walk : 0;
-		const Key k = { 0, (int)floorf(y / 32), 2, (int)floorf(x / 32), 0 };
+		const int hx = (int)lroundf(x / 32.f), hy = (int)lroundf(y / 32.f);
+		const Key k = { 0, hy, 2, hx, 0 };
 		const int fxs = FX_HERO | (active ? FX_ACTIVE : 0);
 		const uint32_t uid = 0x10000 + id * 4;
 		const size_t from = list.size();
@@ -663,6 +689,7 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 			put(body, g, f, owner, nullptr, x - 32, y + 32, fxs, 0x22, uid, k);
 		}
 		if (mirror) for (size_t i = from; i < list.size(); i++) list[i].fx |= 128;
+		if (list.size() > from) placed_heroes.push_back({ hx, hy, (uint32_t)from, (uint32_t)list.size() });
 	};
 	static std::vector<uint32_t> seen, slot, over; // over: this one, and what the game paints over it (<< 16)
 	seen.resize(nobj), slot.resize(nobj), over.clear();
@@ -691,7 +718,8 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 				const int n = std::max(frames(d), 1);
 				const int f = i == *(uint32_t*)(adv + 0x218) ? *(int*)(adv + 0x220) + *(int*)(adv + 0x21c) * 2 : (int)((o.anim + counter) % n);
 				const size_t from = list.size();
-				put(d, 0, f, flag, &ty, (o.x + 1 - ty.w) * 32.f, (o.y + 1) * 32.f, (ty.flat ? FX_FLAT : 0) | (glowing(ty) ? FX_GLOW : 0) | (lamps(ty.type) ? FX_LAMP : 0), ty.type, 0x20000 + i, { ty.flat != 0, o.y, ty.visit[0] || ty.visit[1] ? 1 : 0, o.x, 0 });
+				const bool flat = ty.flat != 0 || is_ground_decal(ty);
+				put(d, 0, f, flag, &ty, (o.x + 1 - ty.w) * 32.f, (o.y + 1) * 32.f, (flat ? FX_FLAT : 0) | (glowing(ty) ? FX_GLOW : 0) | (lamps(ty.type) ? FX_LAMP : 0), ty.type, 0x20000 + i, { flat ? 1 : 0, o.y, ty.visit[0] || ty.visit[1] ? 1 : 0, o.x, 0 });
 				if (list.size() > from) slot[i] = (uint32_t)from;
 				after();
 			}
@@ -711,6 +739,32 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 		w->hx = *(short*)(heroes + id * 0x492) * 32.f - fx, w->hy = *(short*)(heroes + id * 0x492 + 2) * 32.f - fy;
 		const int g = *(int*)(adv + 0x1fc);
 		hero(id, w->hx, w->hy, *(uint8_t*)(heroes + id * 0x492 + 0x47), g >= 5 ? s_stride : -1, true);
+	}
+	// Include heroes in the topological sort so walkable/visitable ground objects on the hero's tile
+	// always draw behind the hero, while foreground trees/mountains standing south of the hero still occlude them.
+	for (const HeroOrder& ho : placed_heroes) {
+		if (ho.x < x0 || ho.x >= x1 || ho.y < y0 || ho.y >= y1) continue;
+		const Tile& t = tiles[(size_t)ho.y * map.w + ho.x];
+		for (const uint16_t* q = t.a; q && q < t.b; q += 2) {
+			const uint32_t i = *q;
+			if (i >= nobj || seen[i] != no) continue;
+			const uint32_t n = slot[i];
+			if (n == ~0u || n >= 0x10000 || order[n].flat) continue;
+			const Obj& o = objs[i];
+			const Type& ty = types[o.type];
+			const int dx = (int)o.x - ho.x, dy = (int)o.y - ho.y;
+			const bool visit_here = mask_bit(ty.visit, dx, dy);
+			const bool pass_here = mask_bit(ty.pass, dx, dy);
+			bool stands_south = false;
+			const int tw = std::clamp((int)ty.w, 1, 8);
+			for (int r = 0; r < dy && r < 6 && !stands_south; r++)
+				for (int c = 0; c < tw; c++)
+					if (!mask_bit(ty.pass, c, r) || mask_bit(ty.visit, c, r)) { stands_south = true; break; }
+			if (!visit_here && !(pass_here && !stands_south)) continue;
+			if (order[n].y > ho.y) order[n].y = ho.y;
+			for (uint32_t hs = ho.from; hs < ho.to && hs < 0x10000; hs++)
+				if (!order[hs].flat && hs != n) over.push_back(n | hs << 16);
+		}
 	}
 	painted_order(order, over);
 	w->spr.reserve(list.size() + 64);

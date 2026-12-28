@@ -31,6 +31,7 @@
 #include "h3rt_shared.h"
 #include "pick.h"
 #include "rt_trace.h" // rt.hlsl compiled by build.bat (dxc)
+#include "rt_denoise.h"
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "d3dcompiler.lib")
@@ -415,7 +416,14 @@ float4 PSBlend(float4 pos : SV_Position) : SV_Target {
 	float3 capped = m * min(1, guard * max(lum(o), 1e-4) / max(lum(m), 1e-4));
 	return float4(pow(saturate(lerp(o, lerp(o * r, capped, colour), strength)), 1 / 2.2), 1);
 }
-float4 PSBlit(float4 pos : SV_Position) : SV_Target { return orig.SampleLevel(lin, pos.xy * invSize, 0); }
+float4 PSBlit(float4 pos : SV_Position) : SV_Target {
+	float2 uv = pos.xy * invSize, d = float2(strength, colour);
+	if (d.x <= 0 && d.y <= 0) return orig.SampleLevel(lin, uv, 0);
+	return 0.25 * (orig.SampleLevel(lin, uv + float2(-d.x, -d.y), 0)
+		+ orig.SampleLevel(lin, uv + float2( d.x, -d.y), 0)
+		+ orig.SampleLevel(lin, uv + float2(-d.x,  d.y), 0)
+		+ orig.SampleLevel(lin, uv + float2( d.x,  d.y), 0));
+}
 )";
 
 static ComPtr<ID3DBlob> compile(const char* src, const char* entry, const char* target)
@@ -575,7 +583,9 @@ static void nr_pass(const H3rtFrame& f, bool reset, UINT tbl)
 	make_srv(nrIn.Get(), tbl, DXGI_FORMAT_R8G8B8A8_UNORM);
 	make_srv(nrIn.Get(), tbl + 1, DXGI_FORMAT_R8G8B8A8_UNORM);
 	transition(nrSmall.Get(), SR, D3D12_RESOURCE_STATE_RENDER_TARGET);
-	const float kb[8] = { 0, 0, 0, 0, 1, 1, 1.0f / nr.w, 1.0f / nr.h };
+	const float bx = std::max(0.0f, 0.25f * (1.0f / nr.w - 1.0f / OW));
+	const float by = std::max(0.0f, 0.25f * (1.0f / nr.h - 1.0f / OH));
+	const float kb[8] = { bx, by, 0, 0, 1, 1, 1.0f / nr.w, 1.0f / nr.h };
 	fullscreen(nrBlitPso.Get(), rtv(RTV_NRSMALL), nr.w, nr.h, tbl, kb);
 	transition(nrSmall.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, SR);
 
@@ -598,8 +608,8 @@ static void nr_pass(const H3rtFrame& f, bool reset, UINT tbl)
 		snprintf(name, sizeof name, "DLSSNR.%sSubrectWidth", s.k), NVSDK_NGX_Parameter_SetI(P, name, (int)s.w);
 		snprintf(name, sizeof name, "DLSSNR.%sSubrectHeight", s.k), NVSDK_NGX_Parameter_SetI(P, name, (int)s.h);
 	}
-	NVSDK_NGX_Parameter_SetF(P, "DLSSNR.MVecScaleX", (float)OW / W);
-	NVSDK_NGX_Parameter_SetF(P, "DLSSNR.MVecScaleY", (float)OH / H);
+	NVSDK_NGX_Parameter_SetF(P, "DLSSNR.MVecScaleX", (float)nr.w / W);
+	NVSDK_NGX_Parameter_SetF(P, "DLSSNR.MVecScaleY", (float)nr.h / H);
 	int r = nr.eval(cl.Get(), nr.feature, P);
 	static int evalFails;
 	if (r != 1 && evalFails++ < 5)
@@ -627,7 +637,7 @@ static ComPtr<ID3D12Device5> dev5;
 static ComPtr<ID3D12GraphicsCommandList4> cl4;
 static bool rtAvail, rtFresh;
 static ComPtr<ID3D12RootSignature> rtRoot;
-static ComPtr<ID3D12PipelineState> rtTrace;
+static ComPtr<ID3D12PipelineState> rtTrace, rtDenoise;
 static ComPtr<ID3D12Resource> rtHist[2][3], rtGeo[FRAMES], rtBlas, rtTlas, rtScratch, rtInst, rtConsts[FRAMES];
 static UINT64 rtBlasSize, rtScratchSize;
 static UINT rtPing;
@@ -660,6 +670,11 @@ static void rt_init()
 	d.pRootSignature = rtRoot.Get(), d.CS = { g_rt_trace, sizeof g_rt_trace };
 	if (FAILED(dev->CreateComputePipelineState(&d, IID_PPV_ARGS(&rtTrace)))) {
 		logf("ray tracing: shader rejected by the driver\n");
+		return;
+	}
+	d.CS = { g_rt_denoise, sizeof g_rt_denoise };
+	if (FAILED(dev->CreateComputePipelineState(&d, IID_PPV_ARGS(&rtDenoise)))) {
+		logf("ray tracing: denoise shader rejected by the driver\n");
 		return;
 	}
 	for (UINT i = 0; i < FRAMES; i++) {
@@ -821,10 +836,17 @@ static void frame_trace(const H3rtFrame& f, UINT a)
 	cl->SetComputeRootDescriptorTable(7, gpu_desc(RT_TABLE + ping * RT_TABLE_SIZE));
 	cl->SetPipelineState(rtTrace.Get());
 	cl->Dispatch((FW + 7) / 8, (FH + 7) / 8, 1);
+	for (auto& h : rtHist[pong])
+		transition(h.Get(), SR, UA);
+	for (auto& h : rtHist[ping])
+		transition(h.Get(), UA, SR);
+	cl->SetComputeRootDescriptorTable(7, gpu_desc(RT_TABLE + pong * RT_TABLE_SIZE));
+	cl->SetPipelineState(rtDenoise.Get());
+	cl->Dispatch((FW + 7) / 8, (FH + 7) / 8, 1);
 	uav_barrier(nullptr);
 	for (int i = H3RT_SUN; i < H3RT_IMAGES; i++)
 		transition(img[i].Get(), UA, CO);
-	for (auto& h : rtHist[pong])
+	for (auto& h : rtHist[ping])
 		transition(h.Get(), SR, UA);
 	for (int i = H3RT_MOTION; i < H3RT_INPUTS; i++)
 		transition(img[i].Get(), SR, CO);

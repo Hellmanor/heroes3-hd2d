@@ -30,7 +30,7 @@ static GLuint t_hgt[2], t_shore[2], t_cell, t_tiles, t_paint, t_hexes, t_fog, t_
 static uint32_t s_map;
 static int s_mapw, s_maph, s_level = -1;
 static struct { GLuint fbo, tex[2]; int w, h, x, y; uint32_t key; } s_comp; // the game's tiles in sight put together
-static Target t_scene, t_mirror, t_shadow, t_ao, t_ao2, t_fogs, t_smoke, t_hdr, t_shaft, t_ldr, t_hist[2], t_out, t_guide, t_fx, t_dlss, t_focus[2], t_dofh, t_dof, t_bloom[6];
+static Target t_scene, t_mirror, t_shadow, t_ao, t_ao2, t_fogs, t_smoke, t_blur, t_hdr, t_shaft, t_ldr, t_hist[2], t_out, t_guide, t_fx, t_dlss, t_focus[2], t_dofh, t_dof, t_bloom[6];
 static int s_hist, s_focus, s_fno;
 static bool s_hist_valid, s_focus_valid, s_prev_valid, s_shadow_ok;
 static GLuint p_nr;
@@ -607,7 +607,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		if (s.uid) {
 			const uint32_t pic = pic_key(s.u, s.v, s.layer);
 			if (auto it = s_drawn.find(s.uid); it != s_drawn.end()) {
-				mx = px - it->second.x, my = py - it->second.y, fresh = pic != it->second.pic;
+				mx = px - it->second.x, my = py - it->second.y, fresh = fight && pic != it->second.pic;
 				if (fabsf(mx) + fabsf(my) > 80) mx = my = 0, fresh = 1;
 			}
 			drawn[s.uid] = { px, py, pic };
@@ -1126,6 +1126,14 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		glUniform3f(L(p_shaft, "u_down"), s_eye.s, s_eye.c, fight || town ? 0.f : s_eye.e.z), glUniform4f(L(p_shaft, "u_march"), s_shadow_far, (float)(fno % 64), s_cam.dist * .5f, 0);
 		fs_pass();
 		glBindSampler(1, 0);
+		target(t_blur, aw, ah, { GL_RGBA16F });
+		for (int pass = 0; pass < 2; pass++) {
+			bind_target(pass ? t_shaft : t_blur);
+			set_common(p_blur, sw, sh, aw, ah);
+			tex(p_blur, 0, "u_src", pass ? t_blur.tex[0] : t_shaft.tex[0]), tex(p_blur, 1, "u_depth", depth);
+			glUniform2f(L(p_blur, "u_dir"), pass ? 0.f : 1.f / aw, pass ? 1.f / ah : 0.f);
+			fs_pass();
+		}
 	} else clear_target(t_shaft, 0);
 
 	prof("shafts");

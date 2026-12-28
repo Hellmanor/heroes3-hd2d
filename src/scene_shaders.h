@@ -659,7 +659,8 @@ void main()
 		if (near_ > a) {
 			if (near_ < 0.01) discard;
 			vec3 q = mix(v_line.rgb, c.rgb / max(c.a, 1e-3), a);
-			o_color = o_albedo = vec4(q, near_), o_normal = vec4(dirView(v_n), step(0.5, near_)), o_emit = vec4(v_line.rgb * 0.8 * (1.0 - a), near_);
+			float nd = step(0.5, near_);
+			o_color = vec4(q, near_), o_albedo = vec4(q, nd), o_normal = vec4(dirView(v_n), nd), o_emit = vec4(v_line.rgb * 0.8 * (1.0 - a), near_);
 			o_depth = vec4(v_view.z - 0.5, 3.0, 0.0, step(0.5, near_)), o_more = vec4(10.0, 0.0, 0.0, step(0.5, near_)), o_motion = vec4(v_motion, 0.0, step(0.5, near_));
 			return;
 		}
@@ -697,7 +698,8 @@ void main()
 	}
 	if ((v_fx & 16) != 0) e = rgb * (u_nearer == 0.0 ? 0.35 : 0.08);
 	float d = step(0.5, a);
-	o_color = o_albedo = vec4(rgb, a);
+	o_color = vec4(rgb, a);
+	o_albedo = vec4(rgb, d);
 	o_normal = vec4(dirView(n), d);
 	o_emit = vec4(e, a);
 	o_depth = vec4(v_view.z - (flat_ ? 0.0 : 0.5), flat_ ? 1.0 : 3.0, 0.0, d), o_more = vec4(flat_ ? 0.0 : 10.0, 0.0, 0.0, d);
@@ -718,6 +720,8 @@ vec2 prevUV(vec2 uv, float z)
 	vec3 w = turn(u_eye2.xyz + turn(vec3(p.x, -p.y * u_cam2.x - p.z * u_cam2.y, p.y * u_cam2.y - p.z * u_cam2.x), -u_cam2.w) - u_peye.xyz, u_pcam.w);
 	vec3 e = vec3(w.x, -w.y * u_pcam.x + w.z * u_pcam.y, -w.y * u_pcam.y - w.z * u_pcam.x);
 	if (e.z <= 1.0) return vec2(-1.0);
-	return e.xy / e.z * u_pcam.z / u_game.xy + 0.5 + texture(u_motion, uv).xy;
+	ivec2 msz = textureSize(u_motion, 0);
+	vec2 own = texelFetch(u_motion, clamp(ivec2((uv + u_jit) * vec2(msz)), ivec2(0), msz - 1), 0).xy;
+	return e.xy / e.z * u_pcam.z / u_game.xy + 0.5 + own;
 }
 )";

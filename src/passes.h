@@ -54,7 +54,7 @@ void main()
 	float r_uv = r * u_proj.z / z / u_game.x; // the radius on screen
 	if (r_uv < 0.0015) { o = vec4(1.0); return; }
 	float aspect = u_game.x / u_game.y * u_proj.w / u_proj.z;
-	float a0 = ign(gl_FragCoord.xy + u_ao.z * 5.588238) * 6.2831853;
+	float a0 = ign(gl_FragCoord.xy) * 6.2831853;
 	float sum = 0.0;
 	const int N = 12;
 	for (int i = 0; i < N; i++) {
@@ -150,7 +150,7 @@ float sunShadow(vec3 p, vec3 n, float tag, float z)
 	vec4 lc = u_lmat * vec4(q, 1.0);
 	vec3 s = vec3(lc.xy * 0.5 + 0.5, lc.z);
 	if (any(lessThan(s.xy, vec2(0.0))) || any(greaterThan(s.xy, vec2(1.0))) || s.z > 1.0) return 1.0;
-	float a = ign(gl_FragCoord.xy + u_light.z * 7.0) * 6.2831853;
+	float a = ign(gl_FragCoord.xy) * 6.2831853;
 	mat2 rot = mat2(cos(a), sin(a), -sin(a), cos(a));
 	float lit = 0.0;
 	for (int i = 0; i < 12; i++)
@@ -234,7 +234,7 @@ void main()
 	}
 	if (u_water.x > 0.5 && abs(dz.g - 4.0) < 0.5) {
 		// the sea (its colour is the light that came up through it: the bed, absorbed, and the water's own)
-		lit = sunShadow(p, n, dz.g, z);
+		lit = sunShadow(p, u_up, dz.g, z);
 		if (u_rt.x > 0.5) lit = min(lit, max(texture(u_rtsun, ruv).r, painted));
 		lit = mix(1.0, lit, u_shadowp.x * (u_sky0.w > 1.5 ? 0.4 : 1.0));
 		vec3 V = -normalize(p), N = n, L = u_sun.xyz;
@@ -599,8 +599,8 @@ void main()
 	float tmax = z > 0.0 ? length(viewPos(v_uv, z)) : u_down.z > 0.0 ? u_down.z / max(dir.z * u_down.x - dir.y * u_down.y, 0.01) : u_march.x;
 	tmax = min(tmax, u_march.x);
 	float t0 = u_march.z;
-	const int N = 16;
-	float j = ign(gl_FragCoord.xy + u_march.y * 3.1);
+	const int N = 24;
+	float j = ign(gl_FragCoord.xy);
 	float lit = 0.0;
 	for (int i = 0; i < N; i++) {
 		float t = mix(t0, tmax, (float(i) + j) / float(N));

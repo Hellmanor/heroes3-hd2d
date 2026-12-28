@@ -15,6 +15,7 @@ if not exist bin mkdir bin
 rem ray tracing shader (Windows SDK dxc)
 set "DXC=C:\Program Files (x86)\Windows Kits\10\Redist\D3D\x64\dxc.exe"
 "%DXC%" -nologo -T cs_6_5 -E trace -O3 rt.hlsl -Fh bin\rt_trace.h -Vn g_rt_trace || exit /b 1
+"%DXC%" -nologo -T cs_6_5 -E denoise -O3 rt.hlsl -Fh bin\rt_denoise.h -Vn g_rt_denoise || exit /b 1
 cl /nologo /O2 /W3 /EHsc /std:c++17 /MT /I "%DLSS_SDK%\include" /I "%FFX%\api\include" /I "%FFX%\upscalers\include" /I bin h3rt.cpp /Fo:bin\ /Fe:bin\h3rt.exe /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED "/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'" user32.lib shell32.lib advapi32.lib "%NGXLIB%" || exit /b 1
 rem DLSS 5 (unofficial): the model only accepts callers whose file name contains "nvngx.dll", hence this forwarder
 cl /nologo /O2 /W3 /LD nr_forwarder.c /Fo:bin\ /Fe:bin\h3rt_nvngx.dll_forwarder.dll /link /NOIMPLIB /NOEXP || exit /b 1
