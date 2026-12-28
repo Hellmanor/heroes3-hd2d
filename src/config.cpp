@@ -15,7 +15,7 @@ const Opt OPTS[] = {
 	I(era_hd, "ERA HD graphics", "Use matching artwork from era_hd.pack. Restart the game to apply changes.", 0, 1, nullptr),
 	I(vsync, "V-sync", nullptr, 0, 1, nullptr),
 	I(clear_text, "Clearer text", "Improves bitmap interface scaling, settings text and creature counts.", 0, 1, nullptr),
-	I(truetype, "TrueType game text", "Draw matching game letters at display resolution using Windows Georgia. Artwork keeps its original lettering.", 0, 1, nullptr),
+	I(truetype, "Texts in a Windows font", "The game's texts in Georgia, sharp at any window size. Letters that are part of a picture stay", 0, 1, nullptr),
 	F(render_scale, "3D resolution", "Relative to the window", .5f, 2),
 	I(dlss, "Upscaling", "NVIDIA DLSS (RTX cards) or AMD FSR; the button above gets their files", 0, 5, "Off\0Native\0Quality\0Balanced\0Performance\0Ultra performance\0"),
 	I(upscaler, "Upscaler", "Automatic: DLSS if it can run, else FSR", 0, 2, "Automatic\0NVIDIA DLSS\0AMD FSR\0"),
@@ -101,7 +101,7 @@ const Opt OPTS[] = {
 	F(shafts, "Sun shafts", nullptr, 0, 1.5f),
 	F(haze, "Haze", nullptr, 0, 1.5f),
 	I(fog_smoke, "Fog of war", "What lies over the unexplored (Ctrl+Shift+F: the next one)", 0, 2, "Black\0Clouds\0Starfield\0"),
-	I(map_border, "Map border", nullptr, 0, 4, "As now\0Stone and gold\0Walnut and brass\0Gilded ornaments\0Marble and silver\0"),
+	I(map_border, "Map border", nullptr, 0, 4, "None\0Stone and gold\0Walnut and brass\0Gilded ornaments\0Marble and silver\0"),
 	F(map_mist, "Drifting ground mist", nullptr, 0, 1),
 	F(cloud_height, "Cloud height", nullptr, 0, 160),
 	F(cloud_light, "Cloud brightness", nullptr, .2f, 2),
@@ -161,4 +161,21 @@ void config_save()
 		if (!o.key) fprintf(f, "\n; %s\n", o.label);
 		else fprintf(f, "%s = %g\n", o.key, get(o));
 	fclose(f);
+}
+
+void config_preset(int level)
+{
+	Config& c = cfg;
+	c.on = c.battle = c.town = c.clear_text = level > 0;
+	c.smooth = c.taa = level > 1;
+	c.creature_interp = c.animation_interp = level > 1 ? 3 : 0;
+	c.shadows = level > 1 ? 2 : 0;
+	c.rt = c.rt_shadows = c.rt_ao = level > 2;
+	c.rt_scale = level > 3 ? 1 : .5f;
+	c.rt_rays = level > 3 ? 4 : 2;
+	c.town_sway = level < 2 ? 0 : level == 2 ? .35f : 1;
+	c.town_life = c.town_smoke = level < 2 ? 0 : level == 2 ? .65f : 1;
+	c.bloom = level < 2 ? 0 : level == 2 ? .25f : .5f;
+	c.haze = level < 2 ? 0 : level == 2 ? .6f : 1.5f;
+	c.dof = level > 2 ? .2f : 0;
 }

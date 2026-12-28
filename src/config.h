@@ -61,22 +61,4 @@ void config_save();
 bool config_set(const char* key, float v);
 
 extern bool g_polish;
-
-// Only change visual settings. Keep the camera, window, packs and hardware choices.
-inline void graphicsPreset(Config& c, int level) {
-    if (level < 0 || level > 4) return;
-    c.on = c.battle = c.town = level != 0;
-    c.clear_text = level != 0;
-    c.smooth = level >= 2;
-    c.creature_interp = level >= 2 ? 3 : 0;
-    c.taa = level >= 2;
-    c.shadows = level < 2 ? 0 : 2;
-    c.rt = c.rt_shadows = c.rt_ao = level >= 3;
-    c.rt_scale = level == 4 ? 1.f : .5f;
-    c.rt_rays = level == 4 ? 4 : 2;
-    c.town_sway = level < 2 ? 0.f : level == 2 ? .35f : 1.f;
-    c.town_life = c.town_smoke = level < 2 ? 0.f : level == 2 ? .65f : 1.f;
-    c.bloom = level < 2 ? 0.f : level == 2 ? .25f : .5f;
-    c.haze = level < 2 ? 0.f : level == 2 ? .6f : 1.5f;
-    c.dof = level >= 3 ? .2f : 0.f;
-}
+void config_preset(int level); // 0 the game's own picture .. 4 everything; only what it looks like: camera, window, packs and upscaling stay

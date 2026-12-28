@@ -400,12 +400,17 @@ void main()
 		o = vec4(c, nothing ? 0.3 : mix(1.0, 0.3, far_));
 		if (u_light.w < 0.5) return;
 	}
+	vec3 rim = vec3(0.);
+	float over = 1.; // what stands at the edge reaches over the border, as far as it's explored
 	if (u_border > 0 && u_sky0.w < .5 && rel.z < -1. && u_light.w < .5) {
 		vec2 plane = u_eye.xy + rel.xy * (u_eye.z / -rel.z);
 		vec2 outside = max(-plane, plane - 32.*u_pitch.zw);
 		float edge = max(outside.x, outside.y);
-		// Keep the rim continuous even where tall edge sprites cross the board.
-		if (edge >= 0.) { o = vec4(mapSurround(plane, edge*.78), 0.); return; }
+		if (edge >= 0.) {
+			rim = mapSurround(plane, edge*.78);
+			over = !nothing && dz.g > 1.5 && dz.g < 3.5 ? 1. - cloud(vec2(wp.x, wp.y - max(wp.z, 0.) / u_cloud.w)) : 0.;
+			if (over <= 0.) { o = vec4(rim, 0.); return; }
+		}
 	}
 	if (nothing) wp = u_eye.xyz + rel * (u_eye.z / max(-rel.z, 1.0)), c = vec3(0.0);
 	vec2 flat_ = vec2(wp.x, wp.y - (dz.g > 1.5 && dz.g < 3.5 ? max(wp.z, 0.0) / u_cloud.w : 0.0));
@@ -452,7 +457,7 @@ void main()
 	else if (dbg == 8) c = gi.rgb * 3.0;
 	else if (dbg == 9) c = rf.rgb;
 	else if (dbg == 10) c = texture(u_mirror, v_uv).rgb;
-	o = vec4(c, 1.0 - hidden); // a: how much may glow
+	o = mix(vec4(rim, 0.), vec4(c, 1.0 - hidden), over); // a: how much may glow
 }
 )";
 

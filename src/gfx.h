@@ -18,7 +18,11 @@ GLuint gl_program(const char* name, std::initializer_list<std::pair<GLenum, std:
 inline GLint L(GLuint p, const char* n) { return glGetUniformLocation(p, n); }
 
 void gfx_start();                          // the game's window is there
-const uint32_t* lettering_prepare(const uint32_t* px, int w, int h);
+// lettering.cpp: the game's texts in a font of Windows, over its own letters
+struct ImFont;
+void lettering_init();                      // (the game's thread)
+void lettering_fonts(ImFont* small_, ImFont* regular, ImFont* bold);
+const uint32_t* lettering_prepare(const uint32_t* px, int w, int h); // the game's picture without the letters that lettering_draw will write
 void lettering_draw(int w, int h);
 bool lettering_visible();
 bool lettering_ready();

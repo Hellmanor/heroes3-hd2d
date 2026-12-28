@@ -60,6 +60,7 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Picture | `era_hd` | 0 | 0 or 1 | ERA HD graphics. Artwork from `era_hd.pack`, made with `tools/import_era_hd.py`; needs a restart |
 | Picture | `vsync` | 1 | 0 or 1 | V-sync |
 | Picture | `clear_text` | 1 | 0 or 1 | Clearer text. Smoother interface where it is enlarged, larger numbers on the stacks |
+| Picture | `truetype` | 0 | 0 or 1 | Texts in a Windows font. The game's texts in Georgia, sharp at any window size. Letters that are part of a picture stay |
 | Picture | `render_scale` | 1 | 0.5 to 2 | 3D resolution. Relative to the window |
 | Picture | `dlss` | 1 | 0 off, 1 native, 2 quality, 3 balanced, 4 performance, 5 ultra performance | Upscaling. NVIDIA DLSS (RTX cards) or AMD FSR; the button above gets their files |
 | Picture | `upscaler` | 0 | 0 automatic, 1 nvidia dlss, 2 amd fsr | Upscaler. Automatic: DLSS if it can run, else FSR |
@@ -69,6 +70,7 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Picture | `sharpen` | 0.27 | 0 to 1 | Sharpening |
 | Picture | `map_filter` | 0 | 0 default, 1 hermite, 2 scalefx, 3 linear sharper, 4 cubic, 5 lanczos, 6 super-xbr | Map art filter. How the adventure map's ground and objects are enlarged |
 | Picture | `smooth` | 1 | 0 or 1 | Smooth motion. Heroes and scrolling between two of the game's steps |
+| Picture | `animation_interp` | 0 | 0 off, 1 2x, 2 4x, 3 adaptive | World animation. Adventure objects, heroes, town buildings and battle effects. Leaves the game clock unchanged |
 | Camera | `pitch` | 67 | 28 to 75 | Angle. Degrees down |
 | Camera | `fov` | 57 | 10 to 60 | Field of view. Larger: stronger perspective |
 | Camera | `zoom` | 1.06 | 0.6 to 3 | Zoom. The mouse wheel over the map |
@@ -143,6 +145,8 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Atmosphere | `star_twinkle` | 1 | 0 to 1.75 | Star twinkle. 0: steady light |
 | Atmosphere | `star_motion` | 1 | 0 to 3 | Star movement. 0: they stay in place |
 | Atmosphere | `volcano` | 1.1 | 0 to 2 | Volcano smoke. How thick; 0: the painted one |
+| Atmosphere | `map_border` | 0 | 0 none, 1 stone and gold, 2 walnut and brass, 3 gilded ornaments, 4 marble and silver | Map border |
+| Atmosphere | `map_mist` | 0 | 0 to 1 | Drifting ground mist |
 | Atmosphere | `volcano_height` | 1.27 | 0.3 to 2.5 | Its height |
 | Atmosphere | `volcano_width` | 0.64 | 0.4 to 2.5 | Its width |
 | Atmosphere | `volcano_puffs` | 1.11 | 0 to 2 | Its puffs. 0: a smooth column; more: billows like cauliflower |

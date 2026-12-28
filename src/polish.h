@@ -12,19 +12,24 @@ struct Translation {
 	const char* items = nullptr;
 };
 constexpr const char* animation = u8"Wył.\0" "2x\0" "4x\0" u8"Adaptacyjna\0";
+constexpr const char* filters = u8"Domyślny\0Hermite\0ScaleFX\0Linear Sharper\0Cubic\0Lanczos\0super-xBR\0";
 constexpr Translation text[] = {
 	{"Picture", u8"Obraz"},
 	{"on", u8"Obraz HD", u8"Wyłącz, aby wrócić do oryginalnego widoku 2D. Skrót Ctrl+Shift+O."},
 	{"window_mode", u8"Tryb wyświetlania", u8"F4 przełącza tryb okna. Okno bez ramek używa rozdzielczości pulpitu.", u8"Według ustawień HD Mod\0W oknie\0Bez ramek\0Bez ramek z paskiem zadań\0"},
 	{"clear_text", u8"Wyraźniejszy tekst", u8"Poprawia skalowanie interfejsu oraz czytelność ustawień i liczebności oddziałów."},
+	{"truetype", u8"Teksty czcionką systemową", u8"Teksty gry czcionką Georgia, ostre w każdym rozmiarze okna. Litery będące częścią obrazków pozostają bez zmian."},
 	{"era_hd", u8"Grafika ERA HD", u8"Używa pasujących grafik z pliku era_hd.pack. Uruchom grę ponownie, aby zastosować zmiany."},
 	{"vsync", u8"Synchronizacja pionowa"},
 	{"render_scale", u8"Rozdzielczość 3D", u8"Względem rozmiaru okna."},
-	{"dlss", u8"NVIDIA DLSS", u8"Wymaga karty RTX.", u8"Wył.\0DLAA\0Jakość\0Zrównoważony\0Wydajność\0Maksymalna wydajność\0"},
+	{"dlss", u8"Skalowanie obrazu", u8"NVIDIA DLSS (karty RTX) lub AMD FSR. Ich pliki pobiera przycisk powyżej.", u8"Wył.\0Pełna rozdzielczość\0Jakość\0Zrównoważony\0Wydajność\0Maksymalna wydajność\0"},
+	{"upscaler", u8"Metoda skalowania", u8"Tryb automatyczny wybiera DLSS, jeśli jest dostępny, a w przeciwnym razie FSR.", u8"Automatycznie\0NVIDIA DLSS\0AMD FSR\0"},
 	{"dlss5", u8"Renderowanie neuronowe DLSS 5", u8"Nieoficjalna funkcja. Wymaga pliku nvngx_dlssnr.dll w folderze gry."},
 	{"taa", u8"Wygładzanie krawędzi (TAA)", u8"Działa, gdy DLSS jest wyłączone lub niedostępne."},
 	{"sharpen", u8"Wyostrzanie"},
 	{"smooth", u8"Płynny ruch", u8"Wygładza przewijanie i ruch na mapie przygody oraz na polu bitwy."},
+	{"animation_interp", u8"Animacje świata", u8"Obiekty i bohaterowie na mapie, budynki miast i efekty w bitwach. Nie zmienia tempa gry.", animation},
+	{"map_filter", u8"Filtr grafiki mapy", u8"Sposób powiększania terenu i obiektów na mapie przygody.", filters},
 	{"Camera", u8"Kamera"},
 	{"pitch", u8"Kąt nachylenia", u8"W stopniach w dół od poziomu."},
 	{"fov", u8"Pole widzenia", u8"Większa wartość wzmacnia efekt perspektywy."},
@@ -34,6 +39,7 @@ constexpr Translation text[] = {
 	{"battle", u8"Bitwy w 3D", u8"Wyłącz, aby przywrócić oryginalny widok bitwy."},
 	{"mod_fields", u8"Pola bitew z modów", u8"Zachowuje oryginalne tło pola bitwy z moda. Po wyłączeniu gra dorysowuje otoczenie."},
 	{"creature_interp", u8"Animacje stworzeń", u8"Dodaje klatki pośrednie bez przyspieszania walki. Tryb adaptacyjny dopasowuje ich liczbę do wydajności.", animation},
+	{"battle_filter", u8"Filtr grafiki", u8"Sposób powiększania stworzeń, przeszkód i terenu.", filters},
 	{"battle_pitch", u8"Kąt kamery", u8"Środkowy przycisk myszy obraca widok. Kliknij go dwukrotnie, aby przywrócić widok. Kółko zmienia przybliżenie."},
 	{"battle_fov", u8"Pole widzenia"},
 	{"battle_zoom", u8"Przybliżenie"},
@@ -44,6 +50,7 @@ constexpr Translation text[] = {
 	{"town", u8"Miasta w 3D", u8"Wyłącz, aby przywrócić oryginalny widok miasta."},
 	{"town_size", u8"Rozmiar ekranu miasta", u8"Wartość poniżej 1 zmniejsza ekran miasta i umieszcza go na środku."},
 	{"town_ui", u8"Rozmiar okien i panelu", u8"Zmienia rozmiar okien budynków i panelu armii w mieście."},
+	{"town_filter", u8"Filtr grafiki", u8"Sposób powiększania tła miasta i jego budynków.", filters},
 	{"town_sway", u8"Powolny ruch kamery", u8"Przy wartości 0 kamera pozostaje nieruchoma."},
 	{"town_follow", u8"Podążanie za kursorem", u8"Ustaw 0, aby wyłączyć."},
 	{"town_light", u8"Oświetlenie miasta", nullptr, u8"Cykl tygodniowy\0Dzień\0Wieczór\0"},
@@ -98,15 +105,16 @@ constexpr Translation text[] = {
 	{"bloom", u8"Poświata"},
 	{"shafts", u8"Promienie słońca"},
 	{"haze", u8"Zamglenie"},
-	{"upscaler", u8"Skalowanie obrazu", u8"Tryb automatyczny wybiera DLSS, jeśli jest dostępny, a w przeciwnym razie FSR.", u8"Automatycznie\0NVIDIA DLSS\0AMD FSR\0"},
- {"volcano", u8"Dym wulkaniczny", u8"Gęstość dymu. Ustaw 0, aby użyć oryginalnej grafiki."},
- {"volcano_height", u8"Wysokość słupa dymu"},
- {"volcano_width", u8"Szerokość słupa dymu"},
- {"volcano_puffs", u8"Kłęby dymu", u8"Przy wartości 0 dym unosi się równym słupem. Wyższe wartości tworzą wyraźniejsze kłęby."},
- {"volcano_speed", u8"Prędkość unoszenia się dymu"},
- {"volcano_wind", u8"Siła wiatru"},
- {"volcano_glow", u8"Blask kraterów"},
- {"fog_smoke", u8"Mgła wojny", "Ctrl+Shift+F", u8"Czerń\0Chmury\0Gwiaździste niebo\0"},
+	{"volcano", u8"Dym wulkaniczny", u8"Gęstość dymu. Ustaw 0, aby użyć oryginalnej grafiki."},
+	{"volcano_height", u8"Wysokość słupa dymu"},
+	{"volcano_width", u8"Szerokość słupa dymu"},
+	{"volcano_puffs", u8"Kłęby dymu", u8"Przy wartości 0 dym unosi się równym słupem. Wyższe wartości tworzą wyraźniejsze kłęby."},
+	{"volcano_speed", u8"Prędkość unoszenia się dymu"},
+	{"volcano_wind", u8"Siła wiatru"},
+	{"volcano_glow", u8"Blask kraterów"},
+	{"fog_smoke", u8"Mgła wojny", "Ctrl+Shift+F", u8"Czerń\0Chmury\0Gwiaździste niebo\0"},
+	{"map_border", u8"Ramka mapy", nullptr, u8"Brak\0Kamień i złoto\0Orzech i mosiądz\0Złocone ornamenty\0Marmur i srebro\0"},
+	{"map_mist", u8"Mgła przy ziemi"},
 	{"star_density", u8"Gęstość gwiazd", u8"Tylko dla gwiaździstego nieba. 0 ukrywa wszystkie gwiazdy, a 1 pokazuje wszystkie."},
 	{"star_brightness", u8"Jasność gwiazd"},
 	{"star_twinkle", u8"Migotanie gwiazd", u8"Ustaw 0, aby gwiazdy świeciły jednostajnie."},
@@ -127,21 +135,39 @@ inline Opt translate(Opt o)
 	return o;
 }
 
-inline const char* status(const char* s)
+// the menu's other texts
+constexpr const char* words[][2] = {
+	{ "%.0f fps   Ctrl+O or Esc closes   Ctrl+Shift+O: HD on/off   Ctrl+Shift+F: fog of war   F4: full screen", u8"%.0f kl./s    Ctrl+O lub Esc zamyka menu    Ctrl+Shift+O przełącza HD    Ctrl+Shift+F zmienia mgłę wojny    F4 pełny ekran" },
+	{ "Choose a graphics preset", u8"Wybierz styl grafiki" },
+	{ "Classic", u8"Klasyczny" },
+	{ "Classic HD", u8"Klasyczny HD" },
+	{ "Remastered", u8"Odnowiony" },
+	{ "Cinematic", u8"Kinowy" },
+	{ "Undo", u8"Cofnij" },
+	{ "Get NVIDIA DLSS (56 MB)", u8"Pobierz NVIDIA DLSS (56 MB)" },
+	{ "Get AMD FSR (55 MB)", u8"Pobierz AMD FSR (55 MB)" },
+	{ "Sharper and faster. Once, from NVIDIA's GitHub page, under NVIDIA's licence", u8"Ostrzejszy obraz i większa wydajność. Pobieranie z GitHub na licencji NVIDIA." },
+	{ "Faster. Once, from AMD's GitHub page, under AMD's licence", u8"Większa wydajność. Pobieranie z GitHub na licencji AMD." },
+	{ "Add DLSS 5 file...", u8"Dodaj plik DLSS 5..." },
+	{ "Your own nvngx_dlssnr.dll: NVIDIA offers no download", u8"Wskaż własny plik nvngx_dlssnr.dll. NVIDIA nie udostępnia go do pobrania." },
+	{ "Not with this set of mods: one of them changes how battles are drawn (see the log)", u8"Niedostępne z tym zestawem modów: jeden z nich zmienia sposób rysowania bitew (zobacz dziennik)" },
+	{ "Defaults", u8"Domyślne" },
+	{ "Close", u8"Zamknij" },
+	{ "Saved when closed", u8"Ustawienia zapiszą się po zamknięciu" },
+	{ "Off", u8"Wyłączono" },
+	{ "Starting...", u8"Uruchamianie..." },
+	{ "DLSS ready", u8"DLSS gotowe" },
+	{ "DLSS 5 loaded", u8"Załadowano DLSS 5" },
+};
+inline const char* say(const char* s)
 {
-	if (!strcmp(s, "Off")) return u8"Wyłączono";
-	if (!strcmp(s, "Starting...")) return u8"Uruchamianie...";
-	if (!strcmp(s, "DLSS ready")) return u8"DLSS gotowe";
-	if (!strcmp(s, "DLSS 5 loaded")) return u8"Załadowano DLSS 5";
-	constexpr char prefix[] = "DLSS 5 running (model at ";
-	if (!strncmp(s, prefix, sizeof(prefix)-1)) {
+	for (const auto& w : words) if (!strcmp(s, w[0])) return w[1];
+	constexpr char model[] = "DLSS 5 running (model at ";
+	if (!strncmp(s, model, sizeof model - 1)) {
 		static thread_local std::string line;
-		line = std::string(u8"DLSS 5 działa (model ") + (s + sizeof(prefix)-1);
+		line = std::string(u8"DLSS 5 działa (model ") + (s + sizeof model - 1);
 		return line.c_str();
 	}
-	return s; // preserve unrecognized driver diagnostics
+	return s; // (a driver's own words, or something new)
 }
-constexpr auto instructions = u8"%.0f kl./s    Ctrl+O lub Esc zamyka menu    Ctrl+Shift+O przełącza HD    Ctrl+Shift+F zmienia mgłę wojny    F4 pełny ekran";
-constexpr auto restart = u8"Uruchom grę ponownie", no_pack = u8"Brak lub błąd pliku era_hd.pack";
-constexpr auto defaults = u8"Domyślne", close = u8"Zamknij", save = u8"Ustawienia zapiszą się po zamknięciu";
 }

@@ -1281,14 +1281,7 @@ void town_draw(const World& f, int what, const TownLight& L, double t) // its pr
 		if (!s.w || (q.soft == 2 && what == TOWN_PARTS_SHADOW) || (what == TOWN_MIRROR && o.type == 9 && (q.id == 36 || q.id == 43))) continue; // (the whirlpool lies in the water)
 		glUniform1f(burn, q.burns);
 		const float age = q.since ? (float)std::clamp((now() - q.since) / 1.6, 0., 1.) : 1.f;
-		float phase = 1.f;
-		if (s.moves && cfg.animation_interp) {
-			phase = (float)std::clamp((t - s.t) / s.duration, 0., 1.);
-			if (cfg.animation_interp < 3) {
-				const float steps = (float)(1 << cfg.animation_interp);
-				phase = std::min(1.f, (floorf(phase * steps) + 1) / steps);
-			}
-		}
+		const float phase = s.moves && (cfg.smooth || cfg.animation_interp) ? (float)std::clamp((t - s.t) / (cfg.animation_interp ? s.duration : .15), 0., 1.) : 1.f; // (one picture into the next)
 		glUniform4f(state, (float)s.layer, (float)(s.layer ^ 1), phase, q.soft == 2 ? -1.f : age + q.soft * 4);
 		glUniform4f(line, 1.f, .86f, .45f, q.over ? 1.f : 0.f);
 		glUniform4f(from, (float)s.u, (float)s.v, 1.f / ROOM, 1.f / ROOM);

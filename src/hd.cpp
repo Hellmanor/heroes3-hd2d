@@ -371,9 +371,14 @@ static void blur_fog(const std::vector<float>& f, int w, int h, std::vector<floa
 		for (int x = 0; x < w; x++) line(&o[x], h, w);
 	}
 }
-static void upload_fog(float dt)
+static void upload_fog(float dt, bool border)
 {
+	static bool s_border;
+	if (border != s_border) s_border = border, s_fog_moves = true;
 	if (!s_fog_moves) return;
+	const float one[4] = { 1, 1, 1, 1 };
+	glTextureParameterfv(t_fog, GL_TEXTURE_BORDER_COLOR, one);
+	for (GLenum side : { GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T }) glTextureParameteri(t_fog, side, border ? GL_CLAMP_TO_EDGE : GL_CLAMP_TO_BORDER); // unexplored outside; with a border there is nothing to explore
 	const float k = 1 - expf(-dt * 5);
 	float most = 0;
 	for (size_t i = 0; i < s_fog.size(); i++) { const float d = s_fog_to[i] - s_fog[i]; s_fog[i] += d * k, most = std::max(most, fabsf(d)); }
@@ -428,8 +433,6 @@ void hd_upload(const World& f)
 			s_tile_col[i + 1] = c[0] / 1024 | (c[1] / 1024) << 8 | (c[2] / 1024) << 16 | 0xff000000u;
 		}
 		t_fog = map_texture(GL_RG8, m.w, m.h, GL_LINEAR, 1, GL_CLAMP_TO_BORDER);
-		const float one[4] = { 1, 1, 1, 1 };
-		glTextureParameterfv(t_fog, GL_TEXTURE_BORDER_COLOR, one);
 	}
 	if (f.z != s_level) s_level = f.z, fresh = true;
 	s_fog_to.resize(f.fog.size());
@@ -443,8 +446,12 @@ static int art_tags(const World& w) // the filter for this picture, once it has 
 	static bool bad;
 	if (!art_tagged(f)) return f;
 	if (bad) return 0;
-	if (!t_tags) {
-		t_tags = map_array(GL_RGBA8, ATLAS, ATLAS, ATLAS_LAYERS, GL_NEAREST);
+	static int layers; // (as many as the pictures need: a 32-bit game seldom has 192 MB in one piece)
+	int need = 1;
+	for (const Spr& s : w.spr) need = std::max(need, s.layer + 1);
+	if (need > layers) {
+		glDeleteTextures(1, &t_tags), s_tagged.clear();
+		t_tags = map_array(GL_RGBA8, ATLAS, ATLAS, layers = need, GL_NEAREST);
 		GLint got = 0;
 		glGetTextureLevelParameteriv(t_tags, 0, GL_TEXTURE_WIDTH, &got);
 		if (got != ATLAS) { logf("no memory for the art filter"), bad = true; return 0; }
@@ -591,7 +598,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	const bool reproj_ok = s_prev_valid && s_hist_valid;
 
 	prof("rest");
-	upload_fog(dt);
+	upload_fog(dt, h.map_border != 0);
 	const int fno = ++s_fno;
 	const int phases = dlss ? (int)(8 / (scale * scale) + .5f) : 8;
 	const float jpx = h.taa || dlss ? halton(fno % phases + 1, 2) - .5f : 0, jpy = h.taa || dlss ? halton(fno % phases + 1, 3) - .5f : 0;
@@ -678,7 +685,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 				}
 				g.color = g.color + (tint * (2.1f * amp * weight) - g.color) * k;
 				g.last = now;
-				if (dot(g.color, g.color) > .0001f) light(g.position, g.radius, g.color);
+				if (dot(g.color, g.color) > .0001f) light(g.position, g.radius, g.color * (1 + .09f * sinf(time * 11 + s.uid % 64) + .045f * sinf(time * 23 + s.uid % 64 * 3)));
 			}
 		} else if ((s.fx & FX_GLOW || (s.fx & FX_LAMP && night > .1f)) && s.emit > 6 && shaped && h.lights > 0) {
 			const float amp = std::min(sqrtf(s.emit) / 14.f, 1.5f) * (.88f + .08f * sinf(time * 11 + i) + .04f * sinf(time * 23 + i * 3)) * (fight && !(s.fx & FX_SOFT) ? .55f : 1.f);

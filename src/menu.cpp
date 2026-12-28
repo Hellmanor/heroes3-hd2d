@@ -1,4 +1,4 @@
-﻿// The settings menu (Ctrl+O): Dear ImGui over the finished picture, made from the table OPTS. The game's thread feeds it
+// The settings menu (Ctrl+O): Dear ImGui over the finished picture, made from the table OPTS. The game's thread feeds it
 // the window's messages, the renderer's draws it: one lock around both.
 #include "gfx.h"
 #include "rt.h"
@@ -11,11 +11,12 @@
 bool g_menu;
 static std::mutex s_mx;
 static bool s_ready;
-static float s_ui = 1;
 static ImFont* s_numbers;
-static ImFont* s_serif;
-static int s_text;
+static int s_text, s_type;
+static float s_ui = 1;
 static POINT s_mouse;
+
+static const char* T(const char* s) { return g_polish ? pl::say(s) : s; } // (the menu speaks English, and Polish)
 
 static ImGuiKey key_of(WPARAM w)
 {
@@ -55,7 +56,6 @@ void menu_open(bool on)
 	g_menu = on;
 }
 
-void lettering_fonts(ImFont*, ImFont*, ImFont*);
 static void fonts(float scale)
 {
 	ImGuiIO& io = ImGui::GetIO();
@@ -64,7 +64,7 @@ static void fonts(float scale)
 		io.Fonts->Clear();
 	}
 	s_ui = scale;
-	s_text = cfg.clear_text;
+	s_text = cfg.clear_text, s_type = cfg.truetype;
 	char windows[MAX_PATH];
 	GetWindowsDirectoryA(windows, MAX_PATH);
 	const std::string dir = std::string(windows) + "\\Fonts\\";
@@ -82,12 +82,18 @@ static void fonts(float scale)
 	}
 	static const ImWchar digits[] = { '0', '9', 0 };
 	s_numbers = s_text ? load("seguisb.ttf", 28, digits) : nullptr;
-	static const ImWchar letters[] = { 32, 255, 0x100, 0x17f, 0x400, 0x45f, 0x2010, 0x203a, 0 };
-	fc.OversampleH = 3, fc.OversampleV = 2;
-	fc.RasterizerMultiply = 1.14f;
-	s_serif = load("georgiab.ttf", 22, letters);
-	fc.RasterizerMultiply = 1.26f;
-	lettering_fonts(load("seguisb.ttf", 16, letters), load("georgia.ttf", 20, letters), s_serif);
+	if (s_type) { // the game's texts (lettering.cpp): Georgia, but its digits hang below the line
+		static const ImWchar letters[] = { 32, '/', ':', 0x17f, 0x400, 0x45f, 0x2010, 0x203a, 0 };
+		auto face = [&](const char* name, const char* figures, float pixels, float weight) {
+			fc.RasterizerMultiply = weight;
+			ImFont* f = load(name, pixels, letters);
+			if (f) fc.MergeMode = true, load(figures, pixels, digits), fc.MergeMode = false;
+			return f;
+		};
+		ImFont* small_ = face("seguisb.ttf", "seguisb.ttf", 16, 1.26f);
+		ImFont* regular = face("georgia.ttf", "pala.ttf", 20, 1.26f);
+		lettering_fonts(small_, regular, face("georgiab.ttf", "palab.ttf", 22, 1.14f));
+	} else lettering_fonts(nullptr, nullptr, nullptr);
 	ImGuiStyle& st = ImGui::GetStyle();
 	st = ImGuiStyle();
 	ImGui::StyleColorsDark();
@@ -108,7 +114,7 @@ static void labels(const World& f, int w, int h)
 		const float X = floorf(u * w), Y = floorf(v * h);
 		char t[16];
 		sprintf_s(t, "%d", l.n);
-		ImFont* font = cfg.truetype && s_serif ? s_serif : s_numbers ? s_numbers : ImGui::GetFont();
+		ImFont* font = s_numbers ? s_numbers : ImGui::GetFont();
 		const ImVec2 e = font->CalcTextSizeA(size, 1e9f, 0, t);
 		const float a = std::max(floorf(e.x / 2 + size * .4f), size * .95f), b = floorf(size * .56f), k = std::max(size / 14, 1.f);
 		bool seen = true;
@@ -187,7 +193,7 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 	if (!g_menu && !fight && !named && !lettering_visible()) return;
 	std::lock_guard<std::mutex> l(s_mx);
 	const float scale = std::clamp(h / 1080.f, 1.f, 4.f);
-	const bool resize = !s_ready || scale != s_ui || s_text != cfg.clear_text;
+	const bool resize = !s_ready || scale != s_ui || s_text != cfg.clear_text || s_type != cfg.truetype;
 	if (!s_ready) {
 		ImGui::CreateContext();
 		ImGui::GetIO().IniFilename = nullptr;
@@ -206,47 +212,39 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 	if (!g_test && g_hwnd) GetCursorPos(&s_mouse), ScreenToClient(g_hwnd, &s_mouse), s_mouse.x -= g_out_x, s_mouse.y -= g_out_y; // (the game looks at its messages 16 times a second)
 	io.AddMousePosEvent((float)s_mouse.x, (float)s_mouse.y);
 	ImGui_ImplOpenGL3_NewFrame();
+	io.Fonts->ClearTexData(); // (the graphics card has it; a 32-bit game needs the room)
 	ImGui::NewFrame();
-	lettering_draw(w,h);
+	lettering_draw(w, h);
 	if (fight) labels(*on, w, h);
 	if (named) tags(*on, k);
 	if (!g_menu) { ImGui::Render(), ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData()); return; }
 	ImGui::SetNextWindowPos(ImVec2(w * .5f, h * .5f), ImGuiCond_Appearing, ImVec2(.5f, .5f));
 	bool open = true;
 	if (ImGui::Begin("Heroes3D", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize)) {
-		ImGui::TextDisabled(g_polish ? pl::instructions : "%.0f fps   Ctrl+O or Esc closes   Ctrl+Shift+O: HD on/off   Ctrl+Shift+F: fog of war   F4: full screen", fps);
-		ImGui::TextDisabled("%s", g_polish ? pl::status(rt_status()) : rt_status());
-		static Config previous;
-        static bool undo = false;
-        const char* names[] = {"Classic", "Classic HD", "Remastered", "Cinematic", "Ultra"};
-        ImGui::SetNextItemWidth(220*s_ui);
-        if (ImGui::BeginCombo("##profiles", "Choose graphics preset")) {
-            for (int i=0;i<5;i++) if (ImGui::Selectable(names[i])) {
-                previous = cfg;
-                undo = true;
-                graphicsPreset(cfg,i);
-            }
-            ImGui::EndCombo();
-        }
-        if (undo) {
-            ImGui::SameLine();
-            if (ImGui::Button("Undo preset")) {
-                int window = cfg.window_mode;
-                cfg = previous;
-                cfg.window_mode = window;
-                undo = false;
-            }
-        }
-		if (const int which = rt_offer()) {
-			if (ImGui::Button(which == 1 ? (g_polish ? u8"Pobierz NVIDIA DLSS (56 MB)" : "Get NVIDIA DLSS (56 MB)") : (g_polish ? u8"Pobierz AMD FSR (55 MB)" : "Get AMD FSR (55 MB)"))) rt_get(which);
+		ImGui::TextDisabled(T("%.0f fps   Ctrl+O or Esc closes   Ctrl+Shift+O: HD on/off   Ctrl+Shift+F: fog of war   F4: full screen"), fps);
+		ImGui::TextDisabled("%s", T(rt_status()));
+		static Config before; // (the first preset)
+		static bool undo;
+		ImGui::SetNextItemWidth(220 * s_ui);
+		if (ImGui::BeginCombo("##preset", T("Choose a graphics preset"))) {
+			const char* names[] = { "Classic", "Classic HD", "Remastered", "Cinematic", "Ultra" };
+			for (int i = 0; i < 5; i++) if (ImGui::Selectable(T(names[i]))) { if (!undo) before = cfg, undo = true; config_preset(i); }
+			ImGui::EndCombo();
+		}
+		if (undo) {
 			ImGui::SameLine();
-			ImGui::TextDisabled(which == 1 ? (g_polish ? u8"Ostrzejszy obraz i większa wydajność. Pobieranie z GitHub na licencji NVIDIA." : "Sharper and faster. Once, from NVIDIA's GitHub page, under NVIDIA's licence") : (g_polish ? u8"Większa wydajność. Pobieranie z GitHub na licencji AMD." : "Faster. Once, from AMD's GitHub page, under AMD's licence"));
+			if (ImGui::Button(T("Undo"))) before.window_mode = cfg.window_mode, cfg = before, undo = false;
+		}
+		if (const int which = rt_offer()) {
+			if (ImGui::Button(which == 1 ? T("Get NVIDIA DLSS (56 MB)") : T("Get AMD FSR (55 MB)"))) rt_get(which);
+			ImGui::SameLine();
+			ImGui::TextDisabled(which == 1 ? T("Sharper and faster. Once, from NVIDIA's GitHub page, under NVIDIA's licence") : T("Faster. Once, from AMD's GitHub page, under AMD's licence"));
 		}
 		auto add_dlss5 = [] {
 			if (!rt_no_dlss5()) return;
-			if (ImGui::Button((g_polish ? u8"Dodaj plik DLSS 5..." : "Add DLSS 5 file..."))) rt_get(3);
+			if (ImGui::Button(T("Add DLSS 5 file..."))) rt_get(3);
 			ImGui::SameLine();
-			ImGui::TextDisabled((g_polish ? u8"Wskaż własny plik nvngx_dlssnr.dll. NVIDIA nie udostępnia go do pobrania." : "Your own nvngx_dlssnr.dll: NVIDIA offers no download"));
+			ImGui::TextDisabled(T("Your own nvngx_dlssnr.dll: NVIDIA offers no download"));
 		};
 		ImGui::PushItemWidth(320 * s_ui);
 		if (ImGui::BeginTabBar("tabs")) {
@@ -270,20 +268,20 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 				if (o.help && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", o.help);
 				ImGui::PopID();
 				if (o.i == &Config::dlss5) add_dlss5();
-				if (o.i == &Config::battle && !battle_ready()) ImGui::TextDisabled("Not with this set of mods: one of them changes how battles are drawn (see the log)");
+				if (o.i == &Config::battle && !battle_ready()) ImGui::TextDisabled(T("Not with this set of mods: one of them changes how battles are drawn (see the log)"));
 			}
 			if (tab) ImGui::EndTabItem();
 			ImGui::EndTabBar();
 		}
 		ImGui::PopItemWidth();
 		ImGui::Separator();
-		if (ImGui::Button(g_polish ? pl::defaults : "Defaults")) {
+		if (ImGui::Button(T("Defaults"))) {
 			cfg = Config();
 		}
 		ImGui::SameLine();
-		if (ImGui::Button(g_polish ? pl::close : "Close")) open = false;
+		if (ImGui::Button(T("Close"))) open = false;
 		ImGui::SameLine();
-		ImGui::TextDisabled("%s", g_polish ? pl::save : "Saved when closed");
+		ImGui::TextDisabled("%s", T("Saved when closed"));
 	}
 	ImGui::End();
 	if (cfg.window_mode != oldMode) request_window_mode();

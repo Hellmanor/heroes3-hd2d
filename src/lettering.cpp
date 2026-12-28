@@ -25,19 +25,30 @@ std::unordered_map<int, std::list<Letter>::iterator> positions;
 int width, height;
 using Draw = void(__thiscall*)(char*, int, char*, int, int, int);
 Draw original;
+// The game's fonts are bitmaps, Windows needn't have the language of its texts. Five letters in a row above 191 are Russian; no other language here has that.
+wchar_t letter(unsigned ch) // 0: not known
+{
+	static const UINT own = GetACP();
+	static UINT page = g_polish ? 1250 : own == CP_UTF8 ? 1252 : own;
+	static int run;
+	run = ch > 191 ? run + 1 : 0;
+	if (run > 4 && page >= 1250 && page <= 1258 && page != 1251) page = 1251;
+	wchar_t code = (wchar_t)ch;
+	return ch < 128 || MultiByteToWideChar(page, MB_ERR_INVALID_CHARS, (const char*)&ch, 1, &code, 1) == 1 ? code : 0;
+}
 void __fastcall draw(char* font, int, int c, char* dst, int x, int y, int col)
 {
 	auto paint = [&] { original(font, c, dst, x, y, col); };
 	const unsigned ch = (unsigned char)c;
-	if (!dst || ch < 33 || ch == 160 || !font) return paint();
+	if (!cfg.truetype || !dst || ch < 33 || ch == 160 || !font) return paint();
 	const int w = *(int*)(dst + 36), h = *(int*)(dst + 40);
 	auto* p = *(uint32_t**)(dst + 48);
 	const int span = *(int*)(font + 64 + ch * 12), rows = (unsigned char)font[33];
 	if (!p || w < 640 || w > 8192 || h < 400 || h > 8192 || *(int*)(dst + 44) != 4*w
 		|| span < 1 || span > 56 || rows < 6 || rows > 64 || x < 0 || y < 0 || x > w-span || y > h-rows)
 		return paint();
-	wchar_t code = (wchar_t)ch;
-	if (ch >= 128 && MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, (const char*)&ch, 1, &code, 1) != 1) return paint();
+	const wchar_t code = letter(ch);
+	if (!code) return paint();
 	const int start = std::max(x-4, 0), end = std::min(x+span+4, w);
 	uint32_t before[64*64];
 	for (int j = 0; j < rows; ++j) memcpy(before + 64*j, p + (y+j)*w + start, (end-start)*4);
@@ -72,7 +83,7 @@ ImFont* faces[3];
 std::vector<uint32_t> clean;
 std::vector<Ink> visible;
 int uiW, uiH;
-bool ready;
+bool ready, tried;
 }
 
 void lettering_init()
@@ -84,10 +95,10 @@ void lettering_init()
 void lettering_fonts(ImFont* small, ImFont* regular, ImFont* bold)
 {
 	faces[0] = small ? small : regular, faces[1] = regular, faces[2] = bold ? bold : regular;
-	ready = true;
+	ready = regular != nullptr, tried = cfg.truetype;
 }
 
-bool lettering_visible() { return !visible.empty() || (cfg.truetype && !ready); }
+bool lettering_visible() { return !visible.empty() || (cfg.truetype && !tried); }
 bool lettering_ready() { return ready; }
 
 const uint32_t* lettering_prepare(const uint32_t* px, int w, int h)
