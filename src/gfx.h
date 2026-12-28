@@ -56,3 +56,5 @@ bool fft_waves_update(double time, float amp);
 void fft_waves_bind(GLuint prog, int unit);
 
 struct Inst { float a[4], b[4], c[4], d[4], e[4], f[4]; }; // = CARD_VS
+
+bool movie_playing();

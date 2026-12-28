@@ -1043,8 +1043,10 @@ static bool known()
 }
 bool record_init()
 {
-	era_init();
 	if (!known() || !(o_draw = (draw_t)hook_over(0x40f350, h_draw))) { logf("this isn't the game I know (HD Mod with HotA 1.8.1, WoG with ERA or Complete): its own picture stays"); return false; } // (over HD Mod's painter)
+	extern void classic_init();
+	classic_init();
+	era_init();
 	logf("map painter: %p, was %p", h_draw, o_draw);
 	battle_init();
 	return true;

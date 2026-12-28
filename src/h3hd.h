@@ -25,7 +25,7 @@ bool patch(uint32_t addr, const void* bytes, size_t n);
 void* hook(uint32_t addr, void* to, int len);   // jmp at addr, returns the way back in (its first len bytes, moved)
 void* hook_over(uint32_t addr, void* to);       // the same, also over another mod's jump; null: unknown code
 void iat(uint32_t slot, void* to, void** old);  // an import of the game's
-bool import_over(const char* mod, const char* name, void* to); // an import by name, of a module (null: the game)
+bool import_over(const char* mod, const char* name, void* to, void** old = nullptr); // an import by name, of a module (null: the game)
 
 // test.cpp: only in build\test\ddraw.dll, never in the one players get
 struct Tests { void (*init)(); void (*frame)(const uint32_t* px, int w, int h); }; // frame: a picture is on the screen

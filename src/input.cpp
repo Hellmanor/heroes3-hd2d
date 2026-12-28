@@ -285,7 +285,9 @@ static LRESULT CALLBACK message(HWND h, UINT m, WPARAM w, LPARAM l)
 	if (m == WM_SIZE) pointer_size();
 	const bool mouse = m >= WM_MOUSEFIRST && m <= WM_MOUSELAST;
 	if (mouse && m != WM_MOUSEWHEEL) { const POINT p = s_at = to_game({ (short)LOWORD(l), (short)HIWORD(l) }); l = MAKELPARAM(p.x, p.y); } // from here on in the game's pixels
-	if (m == WM_KEYDOWN && w == 'O' && GetKeyState(VK_CONTROL) < 0 && !(l >> 30 & 1)) {
+	extern void campaignInput(UINT,LPARAM&);
+    if (!g_menu) campaignInput(m,l);
+    if (m == WM_KEYDOWN && w == 'O' && GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0 && !(l >> 30 & 1)) {
 		if (GetKeyState(VK_SHIFT) < 0) cfg.on = !cfg.on, config_save(); // (the map changes when the game next draws it)
 		else menu_open(!g_menu);
 		return 0;
