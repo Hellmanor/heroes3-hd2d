@@ -899,8 +899,47 @@ static void __fastcall h_draw(char* adv, int, int X, int Y, int Z, int forced, i
 }
 
 void scene_publish(std::shared_ptr<World> w) { std::lock_guard<std::mutex> l(s_mx); s_world = std::move(w); }
+// A town popup may be blitted before it joins the dialog stack. Coalesce
+// blits during opening and composite the latest on the next message turn.
+// A tavern animation can produce several blits before the hero card arrives.
+static struct {
+	bool armed, pending, replay;
+	DWORD started;
+	int w, h;
+	std::vector<uint32_t> pixels;
+} tooltip;
+void town_tooltip_message(UINT msg)
+{
+	if (msg == WM_RBUTTONDOWN) {
+		tooltip.armed = g_town_shown;
+		tooltip.started = GetTickCount();
+	} else if (msg == WM_APP + 432) {
+		if (!tooltip.pending) return;
+		tooltip.pending = false;
+		if (g_town_shown && town_on() && !battle_on()) {
+			tooltip.replay = true;
+			record_picture(tooltip.pixels.data(), tooltip.w, tooltip.h, tooltip.w * 4);
+			tooltip.replay = false;
+		}
+	} else tooltip.armed = tooltip.pending = false;
+}
 void record_picture(const uint32_t* px, int w, int h, int pitch)
 {
+	if (tooltip.armed && !tooltip.replay) {
+		if (GetTickCount() - tooltip.started < 300 && town_on() && !battle_on()) {
+			tooltip.pixels.resize(size_t(w) * h);
+			for (int y = 0; y < h; ++y)
+				memcpy(tooltip.pixels.data() + size_t(y) * w, (const char*)px + y * pitch, w * 4);
+			tooltip.w = w;
+			tooltip.h = h;
+			if (tooltip.pending) return;
+			if (PostMessageA(g_hwnd, WM_APP + 432, 0, 0)) {
+				tooltip.pending = true;
+				return;
+			}
+		}
+		tooltip.armed = tooltip.pending = false;
+	}
 	bool map = false;
 	static std::shared_ptr<World> before; // the battle
 	if (!town_on()) town_left();

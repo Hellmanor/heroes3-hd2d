@@ -194,6 +194,11 @@ static bool over_map(HWND h, LPARAM l, bool screen)
 }
 static LRESULT CALLBACK message(HWND h, UINT m, WPARAM w, LPARAM l)
 {
+	if (m == WM_APP + 432 || m == WM_RBUTTONDOWN || m == WM_RBUTTONUP || m == WM_KILLFOCUS) {
+		extern void town_tooltip_message(UINT);
+		town_tooltip_message(m);
+		if (m == WM_APP + 432) return 0;
+	}
 	if (s_switch && m == s_switch) {
 		if (cfg.window_mode >= 2) s_borderless = cfg.window_mode;
 		full_screen(cfg.window_mode ? cfg.window_mode >= 2 : s_launcher_full);
