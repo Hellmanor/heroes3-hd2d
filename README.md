@@ -57,9 +57,9 @@ a battlefield, the siege castles, the water, the smoke and the weather. No art w
 
 The biggest ones since the first release:
 
+- Everything is much sharper on screens where Windows' display scaling is above 100 %, as on most 4K monitors.
 - Shadows fall the same way everywhere on the map and in battles.
-- The camera no longer jumps when you tilt or zoom it, and the window of a right click opens at your mouse.
-- Heroes walk again instead of gliding.
+- The camera no longer jumps when you tilt or zoom it, and heroes walk again instead of gliding.
 - The smoke over unexplored land runs much faster, above all on older graphics cards, and stays puffy however long you play.
 - _Heroes III Complete_ works too, without Horn of the Abyss.
 - _Wake of Gods_ has its own version in ERA's Mod Browser.
