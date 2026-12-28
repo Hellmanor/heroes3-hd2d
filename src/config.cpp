@@ -2,6 +2,7 @@
 #include "h3hd.h"
 #include "config.h"
 #include <algorithm>
+#include <mutex>
 
 Config cfg;
 bool g_polish;
@@ -156,13 +157,41 @@ void config_load()
 }
 void config_save()
 {
-	FILE* f = fopen(ini().c_str(), "w");
-	if (!f) { logf("can't write %s", ini().c_str()); return; }
+	// Menu and window callbacks can both save. Never truncate the active file.
+	static std::mutex saves;
+	std::lock_guard<std::mutex> lock(saves);
+	const std::string path = ini();
+	char temp[MAX_PATH];
+	if (!GetTempFileNameA(g_own.c_str(), "h3d", 0, temp)) {
+		logf("ini: cannot create temporary file (%lu)", GetLastError());
+		return;
+	}
+	FILE* f = fopen(temp, "w");
+	if (!f) {
+		logf("ini: cannot write %s", temp);
+		DeleteFileA(temp);
+		return;
+	}
 	fprintf(f, "; Heroes3D: Ctrl+O opens these settings in the game\n");
 	for (const Opt& o : OPTS)
 		if (!o.key) fprintf(f, "\n; %s\n", o.label);
 		else fprintf(f, "%s = %g\n", o.key, get(o));
-	fclose(f);
+	const bool written = !ferror(f);
+	if (fclose(f) != 0 || !written) {
+		logf("ini: write failed, keeping %s", path.c_str());
+		DeleteFileA(temp);
+		return;
+	}
+	// Keep the previous settings beside the INI. A first save has no backup.
+	if (!CopyFileA(path.c_str(), (path + ".bak").c_str(), FALSE) && GetLastError() != ERROR_FILE_NOT_FOUND) {
+		logf("ini: backup failed (%lu), keeping %s", GetLastError(), path.c_str());
+		DeleteFileA(temp);
+		return;
+	}
+	if (!MoveFileExA(temp, path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+		logf("ini: replacement failed (%lu), keeping %s", GetLastError(), path.c_str());
+		DeleteFileA(temp);
+	}
 }
 
 void config_preset(int level)
