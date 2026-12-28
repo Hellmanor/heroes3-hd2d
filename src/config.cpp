@@ -13,7 +13,7 @@ const Opt OPTS[] = {
 	I(window_mode, "Display mode", "F4 toggles the framed window. Borderless uses the current desktop resolution.", 0, 3, "Follow HD Mod\0Windowed\0Borderless\0Borderless (taskbar visible)\0"),
 	I(era_hd, "ERA HD graphics", "Use matching artwork from era_hd.pack. Restart the game to apply changes.", 0, 1, nullptr),
 	I(vsync, "V-sync", nullptr, 0, 1, nullptr),
-	I(ui_text, "Clearer text", "Improves bitmap interface scaling, settings text and creature counts.", 0, 1, nullptr),
+	I(clear_text, "Clearer text", "Improves bitmap interface scaling, settings text and creature counts.", 0, 1, nullptr),
 	F(render_scale, "3D resolution", "Relative to the window", .5f, 2),
 	I(dlss, "Upscaling", "NVIDIA DLSS (RTX cards) or AMD FSR; the button above gets their files", 0, 5, "Off\0Native\0Quality\0Balanced\0Performance\0Ultra performance\0"),
 	I(upscaler, "Upscaler", "Automatic: DLSS if it can run, else FSR", 0, 2, "Automatic\0NVIDIA DLSS\0AMD FSR\0"),

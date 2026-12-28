@@ -145,6 +145,7 @@ bool picture_is_map(float x, float y);     // (any thread) at a point of the pic
 bool scene_picture(uint32_t& no, int& w, int& h, bool& map, void (*take)(const uint32_t*, int, int)); // (renderer) the newest picture, if it's another than no
 void scene_uploads(std::vector<SprUpload>& out, std::vector<std::pair<int, Shape>>& shapes, bool& reset);
 extern bool g_map_shown;                   // the last picture has the map in it
+extern POINT g_view_shift;                 // while a right click has its window: the view starts this many tiles off
 
 // battle.cpp (the game's thread)
 extern bool g_battle_shown;                // the last picture is a battle in 3D

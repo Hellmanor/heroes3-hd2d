@@ -58,7 +58,7 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Picture | `window_mode` | 0 | 0 follow HD Mod, 1 windowed, 2 borderless, 3 borderless with taskbar | Display mode. F4 switches between it and the window |
 | Picture | `era_hd` | 0 | 0 or 1 | ERA HD graphics. Artwork from `era_hd.pack`, made with `tools/import_era_hd.py`; needs a restart |
 | Picture | `vsync` | 1 | 0 or 1 | V-sync |
-| Picture | `ui_text` | 0 | 0 or 1 | Clearer text. Sharper interface, larger numbers on the stacks |
+| Picture | `clear_text` | 1 | 0 or 1 | Clearer text. Smoother interface where it is enlarged, larger numbers on the stacks |
 | Picture | `render_scale` | 1 | 0.5 to 2 | 3D resolution. Relative to the window |
 | Picture | `dlss` | 1 | 0 off, 1 native, 2 quality, 3 balanced, 4 performance, 5 ultra performance | Upscaling. NVIDIA DLSS (RTX cards) or AMD FSR; the button above gets their files |
 | Picture | `upscaler` | 0 | 0 automatic, 1 nvidia dlss, 2 amd fsr | Upscaler. Automatic: DLSS if it can run, else FSR |

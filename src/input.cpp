@@ -47,6 +47,31 @@ static int pick(mouse_t orig, char* adv, int x, int y)
 static int __fastcall h_mouse(char* adv, int, int x, int y) { return pick(o_mouse, adv, x, y); }   // the player's turn
 static int __fastcall h_mouse2(char* adv, int, int x, int y) { return pick(o_mouse2, adv, x, y); } // another's
 
+// A right click's window opens at its tile's place in the game's own flat view, 32 pixels a tile. So for that long the view
+// starts where the tile lies under the mouse (g_view_shift: our picture stays).
+typedef int(__thiscall* info_t)(char*, const char*, int, int);
+static info_t o_info;
+POINT g_view_shift;
+static int __fastcall h_info(char* adv, int, const char* msg, int a, int b)
+{
+	const auto w = scene_latest();
+	uint16_t &ex = *(uint16_t*)(adv + 0xe4), &ey = *(uint16_t*)(adv + 0xe6);
+	auto ten = [](uint16_t v) { return (int16_t)(v << 6) >> 6; };
+	const int dx = ten(*(uint16_t*)(adv + 0xe8)) - ten(ex), dy = ten(*(uint16_t*)(adv + 0xea)) - ten(ey);
+	const int mx = at<uint8_t>(0x40a6b8), my = at<uint8_t>(0x40a6c1); // the middle: the game shows the selected hero for that one, which isn't on the map
+	if (!(*(int*)(msg + 0xc) & 0x200) || !cfg.on || !g_map_shown || !w || g_view_shift.x || g_view_shift.y || (dx == mx && dy == my)) return o_info(adv, msg, a, b);
+	int x = std::clamp((int)(s_at.x - w->rx) / 32, 0, std::max(w->rw / 32 - 1, 0));
+	const int y = std::clamp((int)(s_at.y - w->ry) / 32, 0, std::max(w->rh / 32 - 1, 0));
+	if (x == mx && y == my) x++;
+	const uint16_t ox = ex, oy = ey;
+	ex = (ox & ~0x3ff) | ((ten(ox) + dx - x) & 0x3ff), ey = (oy & ~0x3ff) | ((ten(oy) + dy - y) & 0x3ff);
+	g_view_shift = { x - dx, y - dy };
+	const int r = o_info(adv, msg, a, b);
+	g_view_shift = {};
+	ex = ox, ey = oy, *(int*)(adv + 0xec) = dx, *(int*)(adv + 0xf0) = dy;
+	return r;
+}
+
 // ---------------------------------------------------------------- full screen
 // F4, and "Full-screen mode" in HD Mod's launcher: a window without a frame over the whole monitor, the game's picture as
 // large as fits. The game's own way is another display mode, which HD Mod refuses for all but the monitor's own sizes and
@@ -269,4 +294,5 @@ void input_init(bool known) // (the game's thread, with its window and the other
 	}
 	if (!known) return;
 	if (!(o_mouse = (mouse_t)hook_over(0x40e2c0, h_mouse)) || !(o_mouse2 = (mouse_t)hook_over(0x40de10, h_mouse2))) logf("the mouse functions are not the ones I know");
+	else if (at<uint32_t>(0x40a6b2) != 0xecbe83 || at<uint32_t>(0x40a6bb) != 0xf0be83 || !(o_info = (info_t)hook_over(0x40a530, h_info))) logf("a right click's windows stay where the game puts them");
 }

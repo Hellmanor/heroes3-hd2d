@@ -61,7 +61,7 @@ static void fonts(float scale)
 		io.Fonts->Clear();
 	}
 	s_ui = scale;
-	s_text = cfg.ui_text;
+	s_text = cfg.clear_text;
 	char windows[MAX_PATH];
 	GetWindowsDirectoryA(windows, MAX_PATH);
 	const std::string dir = std::string(windows) + "\\Fonts\\";
@@ -178,7 +178,7 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 	if (!g_menu && !fight && !named) return;
 	std::lock_guard<std::mutex> l(s_mx);
 	const float scale = std::clamp(h / 1080.f, 1.f, 4.f);
-	const bool resize = !s_ready || scale != s_ui || s_text != cfg.ui_text;
+	const bool resize = !s_ready || scale != s_ui || s_text != cfg.clear_text;
 	if (!s_ready) {
 		ImGui::CreateContext();
 		ImGui::GetIO().IniFilename = nullptr;

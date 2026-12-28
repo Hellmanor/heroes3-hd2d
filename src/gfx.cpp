@@ -273,7 +273,7 @@ static DWORD WINAPI render_thread(void*)
 		glViewport(0, 0, w, h);
 		glDisable(GL_DEPTH_TEST), glDisable(GL_BLEND);
 		glUseProgram(s_present);
-		glUniform1i(L(s_present, "u_text"), cfg.ui_text);
+		glUniform1i(L(s_present, "u_text"), cfg.clear_text);
 		glUniform1f(L(s_present, "u_crisp"), 0.45f);
 		glUniform4f(L(s_present, "u_p"), s_uiw, s_uih, show, show && g_bare);
 		if (show) glUniform4f(L(s_present, "u_rect"), (float)b->rx / s_uiw, (float)b->ry / s_uih, (float)b->rw / s_uiw, (float)b->rh / s_uih);
