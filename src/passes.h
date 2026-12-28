@@ -326,10 +326,13 @@ void main()
 			vec3 d = normalize(rel), ground = c;
 			float l = luma(base.rgb), night = 1.0 - clamp(u_day.z * 1.35, 0.0, 1.0);
 			c = base.rgb * mix(0.30 + 0.70 * u_day.z, 1.0, 0.25 * u_day.z) * mix(vec3(1.0), vec3(0.62, 0.74, 1.12), night);
-			c = c * mix(vec3(1.0), vec3(1.02, 0.80, 0.74), u_dusk) + vec3(1.0, 0.42, 0.15) * u_dusk * (0.06 + 0.42 * l) * smoothstep(0.34, -0.06, d.z); // the evening
+			c = c * mix(vec3(1.0), vec3(1.02, 0.80, 0.74), u_dusk) + vec3(1.0, 0.42, 0.15) * u_dusk * (0.06 + 0.42 * l) * (1.0 - smoothstep(-0.06, 0.34, d.z)); // the evening
+			// Cool upper sky, warm band above the horizon.
+			float high = smoothstep(0.02, 0.46, d.z);
+			c *= mix(vec3(1.), mix(vec3(1.08,.96,.89), vec3(.46,.61,.97), high), u_dusk);
 			vec2 q = d.xz * 210.0, i = floor(q), f = fract(q) - 0.5; // stars between the clouds
-			float s = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453), star = smoothstep(0.965, 1.0, s) * smoothstep(0.32, 0.0, length(f - (vec2(fract(s * 91.7), fract(s * 37.3)) - 0.5) * 0.5)) * (0.75 + 0.25 * sin(u_cloud.z * (1.0 + 4.0 * fract(s * 13.0)) + s * 80.0));
-			c += vec3(0.80, 0.88, 1.0) * star * night * smoothstep(0.55, 0.15, l) * smoothstep(0.0, 0.2, d.z + 0.55);
+			float s = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453), star = smoothstep(0.965, 1.0, s) * (1.0 - smoothstep(0.0, 0.32, length(f - (vec2(fract(s * 91.7), fract(s * 37.3)) - 0.5) * 0.5))) * (0.75 + 0.25 * sin(u_cloud.z * (1.0 + 4.0 * fract(s * 13.0)) + s * 80.0));
+			c += vec3(0.80, 0.88, 1.0) * star * night * (1.0 - smoothstep(0.15, 0.55, l)) * smoothstep(0.0, 0.2, d.z + 0.55);
 			float mu = max(dot(d, u_sunw.xyz), 0.0);
 			c += u_sunc * (0.10 * pow(mu, 12.0) + 0.25 * pow(mu, 200.0)) * min(u_sun.w, 1.0);
 			c = mix(ground, c, far_);
@@ -357,7 +360,7 @@ void main()
 	for (int i = 0; i < 4; i++) {
 		ivec2 k = ivec2(i & 1, i >> 1), q = clamp(ivec2(floor(hp)) + k, ivec2(0), textureSize(u_smoke, 0) - 1);
 		float zn = texelFetch(u_depth, ivec2((vec2(q) + 0.5 + u_part.xy) * u_part.z), 0).r;
-		float w = (k.x == 0 ? 1.0 - hf.x : hf.x) * (k.y == 0 ? 1.0 - hf.y : hf.y) * (0.002 + smoothstep(48.0, 12.0, abs(zn - zs))) + 1e-5;
+		float w = (k.x == 0 ? 1.0 - hf.x : hf.x) * (k.y == 0 ? 1.0 - hf.y : hf.y) * (0.002 + (1.0 - smoothstep(12.0, 48.0, abs(zn - zs)))) + 1e-5;
 		smoke += texelFetch(u_smoke, q, 0) * w, hw += w;
 	}
 	smoke /= hw;

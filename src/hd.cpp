@@ -11,6 +11,7 @@
 #include <cmath>
 #include <thread>
 #include <unordered_map>
+#include <map>
 
 struct V3 { float x, y, z; };
 static V3 operator+(V3 a, V3 b) { return { a.x + b.x, a.y + b.y, a.z + b.z }; }
@@ -562,9 +563,10 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	const bool under = b.z == 1 || (fight && b.map->ground == T_CAVE);
 	const float day = h.week ? std::clamp((float)b.day, 1.f, 7.f) : 4.f;
 	s_day = s_day < 0 ? day : s_day + (day - s_day) * (1 - expf(-dt * 1.2f));
-	const float d4 = (s_day - 4) / 3; // -1 .. 1
+	const bool manual = town && !under && town->type != 11 && h.town_light != 0;
+	const float d4 = manual ? (h.town_light == 2 ? 1.f : 0.f) : (s_day - 4) / 3; // -1 .. 1
 	static const struct { float az, el, power; } SUN[12] = { { 226, 44, 1 }, { 214, 54, 1 }, { 214, 40, 1 }, { 338, 17, .75f }, { 222, 52, .8f }, { 200, 62, .40f }, { 218, 42, 1 }, { 214, 58, 1 }, { 222, 44, 1 }, { 352, 16, 1 }, { 138, 46, 1 }, { 24, 40, .8f } }; // where each town's painter had it
-	const float dusk = town && !under && town->type != 11 ? h.town_dusk * (h.week ? std::clamp((s_day - 5) / 2, 0.f, 1.f) : 0.f) : 0.f;
+	const float dusk = town && !under && town->type != 11 ? (h.town_light == 2 ? 1.f : h.town_light == 1 ? 0.f : h.town_dusk * (h.week ? std::clamp((s_day - 5) / 2, 0.f, 1.f) : 0.f)) : 0.f;
 	const auto& own = SUN[town ? town->type : 0];
 	const float az = (town ? own.az + h.town_sun + d4 * 14 : h.sun_azimuth + d4 * 26) / 57.29578f, el = (under ? 76.f : town ? std::clamp(own.el - 9 * d4 * d4, 8.f, 80.f) : std::clamp(h.sun_elevation + 6 - 16 * d4 * d4, 5.f, 89.f)) / 57.29578f;
 	const V3 sunw = { sinf(az) * cosf(el), -cosf(az) * cosf(el), sinf(el) }, sun = dir_view(sunw);
@@ -625,19 +627,51 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		}
 		if (s.fx & FX_ACTIVE && s.type == 0x22 && (under || night > .1f) && h.lights > 0 && !(s.uid & 1)) light({ X + 48, Y + 6, land_height(land, X + 48, Y) + 60 }, 330, V3{ 1.f, .74f, .42f } * (under ? 1.5f : 1.5f * night)); // a torch
 	}
+	// Track emissive clusters by building and local cell. A change in one flame
+	// must not reset the phases of all the lights drawn after it.
+	struct TownEmitter { struct { V3 position, color; float radius; double last; } glow; bool seen; };
+	static std::map<int, TownEmitter> emitters;
+	static uint32_t lastTown, lastSet;
+	if (!town || h.lights <= 0 || lastTown != town->id || lastSet != town->set)
+		emitters.clear();
 	if (town && h.lights > 0) { // its fires, its magic, and its windows in the evening
+		lastTown = town->id;
+		lastSet = town->set;
+		const bool initial = emitters.empty();
+		for (auto& pair : emitters) pair.second.seen = false;
+		const float blend = 1.f - expf(-dt * 7.f);
 		const TownView v = town_view(b.rw, b.rh);
 		auto shine = [&](const TownGlow& g, float x, float y, float d, bool burns, int id) {
 			if (g.lamp ? night < .05f : !burns) return;
+			if (!g.lamp) id = (id + 1) * 4096 + int(g.y / 36) * 64 + int(g.x / 36);
 			float o[3];
-			const V3 c = g.lamp ? V3{ 1.f, .66f, .30f } * (.36f * night) : V3{ (g.col & 255) / 255.f, (g.col >> 8 & 255) / 255.f, (g.col >> 16 & 255) / 255.f } * ((.5f + .7f * night) * (.90f + .07f * sinf(time * 10 + id) + .05f * sinf(time * 23 + id * 3)));
+			const V3 c = g.lamp ? V3{ 1.f, .66f, .30f } * (.36f * night) : V3{ (g.col & 255) / 255.f, (g.col >> 8 & 255) / 255.f, (g.col >> 16 & 255) / 255.f } * ((.5f + .7f * night) * (.90f + .04f * sinf(time * 6 + id % 997) + .02f * sinf(time * 11 + id % 503)));
 			town_spot(v, x, y, d * .985f, o);
 			o[1] += 9 * d;
-			light({ o[0], o[1], o[2] }, (g.lamp ? 95 : 70 + 9 * std::min(sqrtf(g.n), 16.f)) * d, c * std::min(.6f + g.n / 160, 1.7f));
+			const V3 pos = { o[0], o[1], o[2] };
+			const V3 color = c * std::min(.6f + g.n / 160, 1.7f);
+			if (g.lamp) { light(pos, 95 * d, color); return; }
+			const float radius = (70 + 9 * std::min(sqrtf(g.n), 16.f)) * d;
+			auto& emitter = emitters[id];
+			auto& prev = emitter.glow;
+			if (!prev.last) {
+				prev.position = pos;
+				prev.radius = radius;
+				if (initial) prev.color = color;
+			}
+			prev.position = prev.position + (pos - prev.position) * blend;
+			prev.radius += (radius - prev.radius) * blend;
+			prev.color = prev.color + (color - prev.color) * blend;
+			prev.last = now;
+			emitter.seen = true;
 		};
-		int id = 0;
-		for (const TownPart& p : town->parts) for (const TownGlow& g : p.pic->glow) shine(g, p.x + g.x, p.y + g.y, town_depth((*p.deep)[((size_t)g.y * p.w + (int)g.x) * 4]), p.burns, ++id);
-		for (const TownGlow& g : town->land->glow) shine(g, g.x, g.y, town_depth(*town->land, (int)g.x + TOWN_X0, (int)g.y + TOWN_Y0), false, ++id);
+		for (const TownPart& p : town->parts) for (const TownGlow& g : p.pic->glow) shine(g, p.x + g.x, p.y + g.y, town_depth((*p.deep)[((size_t)g.y * p.w + (int)g.x) * 4]), p.burns, p.id);
+		for (const TownGlow& g : town->land->glow) shine(g, g.x, g.y, town_depth(*town->land, (int)g.x + TOWN_X0, (int)g.y + TOWN_Y0), false, 0);
+		for (auto& pair : emitters) {
+			auto& prev = pair.second.glow;
+			if (!pair.second.seen) prev.color = prev.color * (1.f - blend);
+			if (dot(prev.color, prev.color) > .0001f) light(prev.position, prev.radius, prev.color);
+		}
 		for (const Plant& p : b.map->plants) if (p.kind == M_CRYSTAL) light({ p.x, p.y + 6, p.z + 40 * p.size }, 160, V3{ p.r, p.g, p.b } * (.5f + .4f * night));
 		std::vector<float> all_(s_lights.size()); // together they stay a glow, however many there are
 		for (size_t i = 0; i < s_lights.size(); i++) for (const Light& o : s_lights) { const V3 d = o.p - s_lights[i].p; const float x = dot(d, d) / (o.r * o.r); if (x < 1) all_[i] += std::max({ o.c.x, o.c.y, o.c.z }) * (1 - x) * (1 - x) / (1 + 3 * x); }
