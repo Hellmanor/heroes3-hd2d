@@ -872,10 +872,14 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	for (int y = b.wy * 8; y < (b.wy + b.wm) * 8 && y < land.sh && !sea; y += 2)
 		for (int x = b.wx * 8; x < (b.wx + b.wn) * 8 && x < land.sw; x += 2) if (land.shore[(size_t)y * land.sw + x] > 0) { sea = true; break; }
 	if (sea) {
-		fft_waves_update(now, 1.f);
+		const float broad = std::clamp(h.water_scale, .25f, 8.f);
+		static double tide; // broader waves roll slower; a clock of its own, or they would jump when the setting changes
+		tide += dt / sqrtf(broad);
+		fft_waves_update(tide, 1.f);
 		scene_uniforms(p_sea, sw, sh, jx, jy, time);
 		glUniform4f(L(p_sea, "u_quad"), gx0, gy0, gx0 + gcx * step, gy0 + gcy * step);
 		glUniform4f(L(p_sea, "u_sea"), h.wave_height * (under ? .4f : 1.f), h.foam * (under ? .5f : 1.f), h.water_clarity, std::min(power, 1.5f));
+		glUniform2f(L(p_sea, "u_tide"), 1 / broad, (float)fmod(tide, 3600.0));
 		glUniform3f(L(p_sea, "u_deep"), .020f, .135f, .240f), glUniform3f(L(p_sea, "u_shallow"), .07f, .29f, .36f);
 		glUniform3f(L(p_sea, "u_sunw"), sunw.x, sunw.y, sunw.z);
 		fft_waves_bind(p_sea, 9);

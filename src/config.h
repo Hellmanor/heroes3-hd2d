@@ -22,7 +22,7 @@ struct Config {
 	int taa = 1;
 	float sharpen = 0.27f;
 	float detail = 1.71f;      // fine structure added to the ground
-	float wave_height = 2.34f, foam = 2, water_clarity = 1.93f, mirror = 1.01f;
+	float water_scale = 1, wave_height = 2.34f, foam = 2, water_clarity = 1.93f, mirror = 1.01f;
 	float relief = 1.41f;
 	float star_density = .5f, star_brightness = 1, star_twinkle = 1, star_motion = 1;
 	int fog_smoke = 1; // over what isn't explored; 0 black, 1 clouds, 2 stars

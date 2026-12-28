@@ -120,6 +120,7 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Light and shadow | `relief` | 1.41 | 0 to 2 | Sprite relief |
 | Ground and water | `detail` | 1.71 | 0 to 2 | Ground detail |
 | Ground and water | `wave_height` | 2.34 | 0 to 2.5 | Waves |
+| Ground and water | `water_scale` | 1 | 0.4 to 4 | Water scale. Larger: broader waves and a pattern that repeats less often |
 | Ground and water | `foam` | 2 | 0 to 2 | Foam |
 | Ground and water | `water_clarity` | 1.93 | 0.2 to 3 | Water clarity |
 | Ground and water | `mirror` | 1.01 | 0 to 2 | Things in the water. How clearly the water shows what stands at it and floats on it |

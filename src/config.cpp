@@ -83,6 +83,7 @@ const Opt OPTS[] = {
 	H("Ground and water"),
 	F(detail, "Ground detail", nullptr, 0, 2),
 	F(wave_height, "Waves", nullptr, 0, 2.5f),
+	F(water_scale, "Water scale", "Larger: broader waves and a pattern that repeats less often", .4f, 4),
 	F(foam, "Foam", nullptr, 0, 2),
 	F(water_clarity, "Water clarity", nullptr, .2f, 3),
 	F(mirror, "Things in the water", "How clearly the water shows what stands at it and floats on it", 0, 2),
