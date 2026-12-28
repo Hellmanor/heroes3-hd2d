@@ -268,7 +268,8 @@ static void build_rt_scene(const World& f, const std::vector<Inst>& in, H3rtTrac
 	for (int i = f.flats; i < f.flats + f.stands; i++) {
 		const Inst& s = in[i];
 		if (f.spr[i].fx & (FX_SOFT | FX_PATH)) continue;
-		const auto it = s_pics.find(pic_key(f.spr[i].u, f.spr[i].v, f.spr[i].layer));
+		const auto& art = f.spr[i];
+        const auto it = s_pics.find(art.baseLayer ? pic_key(art.baseU,art.baseV,art.baseLayer-1) : pic_key(art.u,art.v,art.layer));
 		if (it == s_pics.end()) continue;
 		Pic& p = it->second;
 		if (p.used != frame) {
@@ -622,6 +623,13 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	struct Cloud { V3 p; float d, k; const Vent* v; };
 	std::vector<Cloud> clouds; // out of the volcanoes
 	const int nd = b.flats, nc = b.stands, np = (int)b.spr.size() - nd - nc;
+	// Smooth local emitters in world space before view transforms and light merging.
+	struct GlowHistory { V3 position, color; float radius; double last; };
+	static std::unordered_map<uint32_t, GlowHistory> glowHistory;
+	static uint32_t glowMap;
+	static int glowLevel;
+	if (fight || town || glowMap != b.map->id || glowLevel != b.z || h.lights <= 0) glowHistory.clear();
+	glowMap = b.map->id, glowLevel = b.z;
 	auto light = [&](V3 p, float r, V3 c) {
 		Light l = { to_view(p), r, c };
 		if (l.p.z <= 0) return;
@@ -650,7 +658,29 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		const float W = shaped ? s_shapes[s.shape].w : 32, H = shaped ? s_shapes[s.shape].h : 32;
 		in[i] = { { X, Y, (float)s.ox, (float)s.oy }, { (float)s.w, (float)s.h, W, H }, { (float)s.u, (float)s.v, (float)s.layer, shaped ? (float)s.shape : -1.f }, { mx, my, (float)s.fx, fresh },
 			{ AX, AY, s.scale ? s.scale : 1.f, s.turn }, { (s.line & 255) / 255.f, (s.line >> 8 & 255) / 255.f, (s.line >> 16 & 255) / 255.f, (s.line >> 24) / 255.f } };
-		if ((s.fx & FX_GLOW || (s.fx & FX_LAMP && night > .1f)) && s.emit > 6 && shaped && h.lights > 0) {
+		if (s.baseLayer) {
+            auto& base = in[i].base;
+            base[0] = s.baseU; base[1] = s.baseV; base[2] = s.baseLayer-1; base[3] = 1;
+        }
+		if (!fight && !town && s.uid && shaped && h.lights > 0 && (s.fx & (FX_GLOW | FX_LAMP))) {
+			const bool fire = (s.fx & FX_GLOW) != 0;
+			const float amp = .88f * std::min(sqrtf(s.emit) / 14.f, 1.5f);
+			const float weight = std::clamp((s.emit - 2.f) / 9.f, 0.f, 1.f);
+			const V3 tint = fire ? V3{ (s.glow & 255) / 255.f, (s.glow >> 8 & 255) / 255.f, (s.glow >> 16 & 255) / 255.f } : V3{ 1.f, .66f, .30f } * night;
+			auto it = glowHistory.find(s.uid);
+			if (it != glowHistory.end() || (weight > 0 && (fire || night > .01f))) {
+				GlowHistory& g = glowHistory[s.uid];
+				const float k = now <= g.last || now - g.last > .35 ? 1.f : 1.f - expf(-dt * 5.f);
+				if (weight > 0) {
+					const V3 pos = ((int)i < nd ? V3{ X + s.ex, Y - s.ey, land_height(land, X + s.ex, Y - s.ey) } : from_view(card_point(land, in[i], s.ex, s.ey, 0))) + V3{ 0, 10, 6 };
+					g.position = g.position + (pos - g.position) * k;
+					g.radius += (80 + 130 * amp - g.radius) * k;
+				}
+				g.color = g.color + (tint * (2.1f * amp * weight) - g.color) * k;
+				g.last = now;
+				if (dot(g.color, g.color) > .0001f) light(g.position, g.radius, g.color);
+			}
+		} else if ((s.fx & FX_GLOW || (s.fx & FX_LAMP && night > .1f)) && s.emit > 6 && shaped && h.lights > 0) {
 			const float amp = std::min(sqrtf(s.emit) / 14.f, 1.5f) * (.88f + .08f * sinf(time * 11 + i) + .04f * sinf(time * 23 + i * 3)) * (fight && !(s.fx & FX_SOFT) ? .55f : 1.f);
 			V3 c = { (s.glow & 255) / 255.f, (s.glow >> 8 & 255) / 255.f, (s.glow >> 16 & 255) / 255.f };
 			if (!(s.fx & FX_GLOW)) c = V3{ 1.f, .66f, .30f } * night;
@@ -666,7 +696,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	}
 	// Track emissive clusters by building and local cell. A change in one flame
 	// must not reset the phases of all the lights drawn after it.
-	struct TownEmitter { struct { V3 position, color; float radius; double last; } glow; bool seen; };
+	struct TownEmitter { GlowHistory glow; bool seen; };
 	static std::map<int, TownEmitter> emitters;
 	static uint32_t lastTown, lastSet;
 	if (!town || h.lights <= 0 || lastTown != town->id || lastSet != town->set)
@@ -724,7 +754,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	if (in.size() * sizeof(Inst) > s_inst_size) glNamedBufferData(s_inst, s_inst_size = in.size() * sizeof(Inst) * 3 / 2, nullptr, GL_STREAM_DRAW);
 	const int filter = art_tags(b);
 	art_programs(filter);
-	if (!town) creature::begin(b.map->id, fight ? h.creature_interp : 0, filter, dt);
+	if (!town) creature::begin(b.map->id, fight ? h.creature_interp : 0, h.animation_interp, filter, dt);
 	if (fight) { // the farthest first
 		static std::vector<Inst> o;
 		static std::vector<std::pair<float, int>> k;
@@ -736,9 +766,24 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 			o[nd + i] = in[j];
 			// Only the raster copy changes. Game picking and the ray tracer use the original pose.
 			creature::pose(b.spr[j], o[nd + i], b.t, now, t_atlas);
+			if (g_test && o[nd+i].c[2] < -42) LOGONCE("Battle effect interpolated, uid %x", b.spr[j].uid);
+			if (g_test && o[nd+i].c[2] < 0 && o[nd+i].c[2] >= -42) LOGONCE("Stack interpolated, uid %x", b.spr[j].uid);
 		}
 		if (!o.empty()) glNamedBufferSubData(s_inst, 0, o.size() * sizeof(Inst), o.data());
-	} else if (!in.empty()) glNamedBufferSubData(s_inst, 0, in.size() * sizeof(Inst), in.data());
+	} else if (!in.empty()) {
+		static std::vector<Inst> raster;
+		if (!town && h.animation_interp) {
+			raster = in;
+			// Give roaming stacks first access to the finite pose cache on crowded maps.
+			for (int pass = 0; pass < 2; ++pass) for (int i = 0; i < nd + nc; ++i) {
+				if ((b.spr[i].type == 54) != (pass == 0)) continue;
+				creature::pose(b.spr[i], raster[i], b.t, now, t_atlas);
+				if (g_test && pass == 0 && raster[i].c[2] < 0) LOGONCE("Map creature interpolated, uid %x", b.spr[i].uid);
+			}
+			if (g_test) for (int i = 0; i < nd + nc; ++i) if (raster[i].c[2] < 0) { LOGONCE("World sprite interpolated, uid %x", b.spr[i].uid); break; }
+			glNamedBufferSubData(s_inst, 0, raster.size() * sizeof(Inst), raster.data());
+		} else glNamedBufferSubData(s_inst, 0, in.size() * sizeof(Inst), in.data());
+	}
 	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, s_inst);
 	if (!town) compose(b, filter);
 

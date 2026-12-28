@@ -5,7 +5,7 @@
 
 namespace creature {
 void reset();
-void begin(uint32_t arena, int mode, int filter, float dt); // (filter: art.cpp's)
+void begin(uint32_t arena, int mode, int world, int filter, float dt); // (mode: a battle's creatures; world: all else that moves; filter: art.cpp's)
 void pose(const Spr& s, Inst& sprite, double stamp, double now, GLuint atlas);
 void bind();
 
@@ -13,12 +13,12 @@ constexpr int stacks = 42, width = 464, height = 416; // 450 x 400 DEF, outline 
 inline int slot(const Spr& s)
 {
 	const uint32_t offset = s.uid - 0x30000;
-	return s.creature_def && offset < stacks * 8 && offset % 8 == 0 ? (int)(offset / 8) : -1;
+	return !s.adventure && s.creature_def && offset < stacks * 8 && offset % 8 == 0 ? (int)(offset / 8) : -1;
 }
 
 // Position of the cropped picture relative to the feet, in unmirrored DEF coordinates.
-inline int left(const Spr& s) { return (int)((s.fx & 128) ? s.ax - s.x - s.w : s.x - s.ax); }
-inline int top(const Spr& s) { return (int)(s.y - s.oy - s.h - s.ay); }
+inline int left(const Spr& s) { return s.adventure ? s.ox : (int)((s.fx & 128) ? s.ax - s.x - s.w : s.x - s.ax); }
+inline int top(const Spr& s) { return s.adventure ? -s.oy - s.h : (int)(s.y - s.oy - s.h - s.ay); }
 struct Crop { int x, y, w, h; };
 inline Crop bounds(const Spr& a, const Spr& b)
 {
@@ -32,7 +32,7 @@ struct Track {
 	int steps = 1, rendered = 0;
 	bool seen = false;
 
-	// Return 1..steps-1 for an intermediate pose, or steps for the exact game sprite.
+	// Return 0 for the previous map pose, 1..steps-1 for an intermediate pose, or steps for the exact game sprite.
 	int advance(const Spr& s, int mode, double stamp, double now, double frameTime)
 	{
 		seen = true;
@@ -45,9 +45,9 @@ struct Track {
 			steps = 1;
 			if (same && newPic && gap && (gap == 1 || gap == s.frame_count - 1) && interval >= .005 && interval <= .25) {
 				from = to;
-				// Show the first in-between immediately. Never queue poses behind a newer game frame.
+				// Map loops use the full source interval. Combat keeps its low-latency start.
 				start = now;
-				duration = std::min(interval, .120);
+				duration = s.adventure ? interval : std::min(interval, .120);
 				steps = mode == 1 ? 2 : mode == 2 ? 4 : mode == 3 ?
 					std::clamp((int)(duration / std::max(frameTime, .001) + .5), 1, 8) : 1;
 			}
@@ -56,6 +56,8 @@ struct Track {
 		}
 		to = s;
 		if (steps == 1 || now < start || now >= start + duration) return steps;
+		// Quantize around each sample instead of advancing the map a subdivision early.
+		if (s.adventure) return std::clamp((int)((now - start) * steps / duration + .5), 0, steps);
 		// Avoid repeating a step when the display lands exactly on a subdivision.
 		return std::min(steps, 1 + (int)((now - start) * steps / duration + 1e-6));
 	}
