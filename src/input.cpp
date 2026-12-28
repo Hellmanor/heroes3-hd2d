@@ -233,12 +233,23 @@ void full_screen_init()
 // ---------------------------------------------------------------- messages
 static void screenshot()
 {
-	CreateDirectoryA((g_dir + "Screenshots").c_str(), nullptr);
-	char p[MAX_PATH];
-	for (int i = 0; i < 10000; i++) {
-		sprintf_s(p, "%sScreenshots\\hd%04d.png", g_dir.c_str(), i);
-		if (GetFileAttributesA(p) == INVALID_FILE_ATTRIBUTES) { gfx_dump(p, 0, false); return; }
+	const std::string dir = g_dir + "Screenshots";
+	if (!CreateDirectoryA(dir.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
+		logf("Cannot create %s", dir.c_str());
+		return;
 	}
+	// The previous PNG may still be queued. Reserve its number until the next run.
+	static int next;
+	while (next < 10000) {
+		char name[32];
+		sprintf_s(name, "\\hd%04d.png", next++);
+		const std::string path = dir + name;
+		if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND) {
+			gfx_dump(path.c_str(), 0, false);
+			return;
+		}
+	}
+	logf("No free screenshot name in %s", dir.c_str());
 }
 static bool over_map(HWND h, LPARAM l, bool screen)
 {

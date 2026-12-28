@@ -5,6 +5,9 @@
 #include <atomic>
 #include <cmath>
 #include <mutex>
+#include <deque>
+#include <functional>
+#include <future>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb/stb_image_write.h>
 
@@ -14,10 +17,17 @@ static HGLRC s_ctx;
 static GLuint s_vao, s_present, s_ui;
 static int s_uiw, s_uih;
 static Target s_final, s_small, s_mid;
-static HANDLE s_dump_done;
+struct Dump {
+	std::string path;
+	int what;
+	std::shared_ptr<std::promise<void>> done;
+};
 static std::mutex s_dump_mx;
-static std::string s_dump;
-static int s_dump_what;
+static std::deque<Dump> s_dumps;
+// Render thread only. Bound the total size of readbacks waiting for compression.
+struct PendingPng { size_t bytes; std::function<void()> write; };
+static std::deque<PendingPng> s_pngs;
+static size_t s_pendingBytes;
 
 void Target::resize(int nw, int nh)
 {
@@ -156,7 +166,7 @@ static void take_picture(const uint32_t* px, int w, int h) // (the recorder's lo
 	glTextureSubImage2D(s_ui, 0, 0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, px);
 }
 
-static void save_png(GLuint tex, int w, int h, const char* path, int mode) // 0 colour (rows bottom up), 1 normal, 2 depth, 3 upright
+static void save_png(GLuint tex, int w, int h, const char* path, int mode, bool async = false) // 0 colour (rows bottom up), 1 normal, 2 depth, 3 upright
 {
 	std::vector<float> px((size_t)w * 4);
 	std::vector<uint8_t> out((size_t)w * h * 3);
@@ -174,14 +184,33 @@ static void save_png(GLuint tex, int w, int h, const char* path, int mode) // 0 
 		}
 	}
 	if (strstr(path, ".bmp")) { stbi_write_bmp(path, w, h, 3, out.data()); return; } // (tests: at once)
-	stbi_write_png_compression_level = 4, stbi_write_force_png_filter = 1;
-	std::thread([w, h, p = std::string(path), out = std::move(out)] { stbi_write_png(p.c_str(), w, h, 3, out.data(), w * 3); }).detach();
+	const size_t bufferSize = out.size();
+	auto write = [w, h, p = std::string(path), out = std::move(out), async] {
+		int bytes = 0;
+		auto png = stbi_write_png_to_mem(out.data(), w * 3, w, h, 3, &bytes);
+		FILE* file = png ? fopen(p.c_str(), async ? "wbx" : "wb") : nullptr;
+		bool ok = file && fwrite(png, 1, bytes, file) == (size_t)bytes;
+		if (file && fclose(file)) ok = false;
+		STBIW_FREE(png);
+		logf(ok ? "Saved %s" : "Failed to write %s", p.c_str());
+	};
+	if (async) {
+		s_pendingBytes += bufferSize;
+		s_pngs.push_back({ bufferSize, std::move(write) });
+	}
+	else write();
 }
 
 void gfx_dump(const char* path, int what, bool wait)
 {
-	{ std::lock_guard<std::mutex> l(s_dump_mx); ResetEvent(s_dump_done), s_dump = path, s_dump_what = what; }
-	if (wait && WaitForSingleObject(s_dump_done, 20000) != WAIT_OBJECT_0) logf("dump timed out");
+	auto done = wait ? std::make_shared<std::promise<void>>() : nullptr;
+	{
+		std::lock_guard<std::mutex> l(s_dump_mx);
+		if (s_dumps.size() >= 32) { logf("Screenshot queue full: %s", path); return; }
+		s_dumps.push_back({ path, what, done });
+	}
+	if (done && done->get_future().wait_for(std::chrono::seconds(20)) != std::future_status::ready)
+		logf("dump timed out: %s", path);
 }
 bool g_bare; // (test) the map without the interface
 static FILE* s_rec;
@@ -235,6 +264,8 @@ static DWORD WINAPI render_thread(void*)
 	if (const char* e = getenv("H3HD_SIZE")) sscanf(e, "%dx%d", &fixed_w, &fixed_h);
 	std::shared_ptr<World> a, b; // the last two drawings of the map
 	double t0 = 0, span = 0.05;
+	stbi_write_png_compression_level = 4, stbi_write_force_png_filter = 1;
+	std::future<void> writer;
 	int frames = 0;
 	double since = 0;
 	uint32_t pic = 0;
@@ -266,7 +297,7 @@ static DWORD WINAPI render_thread(void*)
 		static int vsync = cfg.vsync;
 		if (!g_test && vsync != cfg.vsync && wglSwapIntervalEXT) wglSwapIntervalEXT(vsync = cfg.vsync);
 		const bool show = map && b;
-		if (!show && !fresh && !g_menu && s_dump.empty()) Sleep(4); // (nothing moves)
+		if (!show && !fresh && !g_menu) Sleep(4); // (nothing moves)
 		GLuint world = 0;
 		const float t = cfg.smooth ? (float)std::clamp((now - t0) / span, 0.0, 1.0) : 1.f;
 		if (show) world = hd_render(*a, *b, t, b->rw * w / s_uiw, b->rh * h / s_uih, now);
@@ -315,14 +346,29 @@ static DWORD WINAPI render_thread(void*)
 			glBindFramebuffer(GL_FRAMEBUFFER, s_final.fbo);
 		}
 		menu_frame(w, h, fps, show && !g_bare && (b->battle || b->tags) ? b.get() : nullptr, (float)w / s_uiw);
-		std::string dump;
-		{ std::lock_guard<std::mutex> l(s_dump_mx); static int late; if (s_dump.empty()) late = 0; else if (t >= 1 || !show || ++late > 40) dump.swap(s_dump); }
-		if (!dump.empty()) {
-			s_dump_base = dump;
-			save_png(s_final.tex[0], w, h, dump.c_str(), 0);
-			if (s_dump_what && show) hd_layers(save_layer);
-			logf("dumped %s; %s", dump.c_str(), hd_stats().c_str());
-			SetEvent(s_dump_done);
+		// Capture bursts on successive frames, even if the encoder is still busy.
+		// Above the memory budget defer readback, not the whole render loop.
+		Dump dump{};
+		if (s_pngs.empty() || s_pendingBytes + (size_t)w*h*3 <= (64u << 20)) {
+			std::lock_guard<std::mutex> l(s_dump_mx);
+			static int late;
+			if (!s_dumps.empty() && (!s_dumps.front().done || t >= 1 || !show || ++late > 40)) {
+				dump = std::move(s_dumps.front());
+				s_dumps.pop_front();
+				late = 0;
+			}
+		}
+		if (!dump.path.empty()) {
+			s_dump_base = dump.path;
+			save_png(s_final.tex[0], w, h, dump.path.c_str(), 0, !dump.done);
+			if (dump.what && show) hd_layers(save_layer);
+			if (dump.done) dump.done->set_value();
+		}
+		if (!s_pngs.empty() && (!writer.valid() || writer.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
+			auto& png = s_pngs.front();
+			writer = std::async(std::launch::async, std::move(png.write));
+			s_pendingBytes -= png.bytes;
+			s_pngs.pop_front();
 		}
 		hd_prof("menu");
 		if (g_test) record_frame(w, h, now);
@@ -344,6 +390,5 @@ static DWORD WINAPI render_thread(void*)
 
 void gfx_start()
 {
-	s_dump_done = CreateEventA(nullptr, FALSE, FALSE, nullptr);
 	CloseHandle(CreateThread(nullptr, 16 << 20, render_thread, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr));
 }
