@@ -11,6 +11,9 @@ static bool retried;
 static ULONGLONG retryAt;
 static std::string s_status = "Off";
 static uint32_t s_frame;
+// Trace and presentation initialize independently, including after a resize.
+static bool traceReady;
+static int presentMode;
 static int s_asked; // the last rt_get
 
 enum { OUTPUTS = H3RT_IMAGES - H3RT_INPUTS };
@@ -201,6 +204,8 @@ static bool import_images()
 	};
 	bool ok = !refused && fbo(s_img.flip_fbo, s_img.flip) & fbo(s_img.out_fbo, s_img.tex[0]);
 	const GLenum err = refused ? refused : glGetError();
+	traceReady = false;
+	presentMode = 0;
 	if (!refused) s_img.gen = gen; // (else drop_images only forgets them)
 	if (!ok || err != GL_NO_ERROR) {
 		logf("h3rt: import failed (fbo %d, gl error %x)", ok, err);
@@ -294,16 +299,38 @@ static H3rtFrame& begin(int from, int to)
 // sends the request and waits for the helper to queue it; then OpenGL waits (on the GPU) for outputs [from, to)
 static bool finish(uint32_t n, int from, int to)
 {
+	const auto& frame = s_sh->slot[n % H3RT_SLOTS];
+	const bool trace = frame.kind == H3RT_TRACE;
+	const int mode = frame.dlss + (frame.dlss5 ? 4 : 0);
+	// Give first-use shader/model loads the old minute. A stalled steady-state
+	// request should release the renderer much sooner. Keep one absolute deadline
+	// even if a late notification arrives for the preceding request.
+	const bool warm = trace ? traceReady : presentMode == mode;
+	const DWORD budget = warm && !s_sh->get ? 8000 : 60000;
+	const ULONGLONG start = GetTickCount64();
 	s_sh->submitted = n;
-	SetEvent(s_go);
-	// as long as the helper lives, up to a minute: compiling shaders, creating DLSS and loading DLSS 5 take seconds
-	for (DWORD waited = 0; s_sh->acked != n;)
-		if (WaitForSingleObject(s_ack, 250) == WAIT_TIMEOUT && ((waited += 250) >= 60000 || WaitForSingleObject(s_proc, 0) == WAIT_OBJECT_0))
-			break;
-	if (s_sh->acked != n) {
-		helper_lost("Stopped: the helper stopped answering (see h3rt.log)");
+	if (!SetEvent(s_go)) {
+		logf("h3rt: signal failed (%lu)", GetLastError());
+		helper_lost("Stopped: could not signal the helper");
 		return false;
 	}
+	HANDLE events[] = { s_proc, s_ack };
+	while (s_sh->acked != n) {
+		const ULONGLONG elapsed = GetTickCount64() - start;
+		const DWORD result = elapsed >= budget ? WAIT_TIMEOUT :
+			WaitForMultipleObjects(2, events, FALSE, budget - (DWORD)elapsed);
+		if (result == WAIT_OBJECT_0 + 1) continue;
+		if (result == WAIT_TIMEOUT && s_sh->acked == n) break;
+		const DWORD error = result == WAIT_FAILED ? GetLastError() : 0;
+		logf("h3rt: %s request %u after %llu ms, wait %lu, error %lu",
+			trace ? "trace" : "present", n, GetTickCount64() - start, result, error);
+		helper_lost(result == WAIT_OBJECT_0 ? "Stopped: the helper exited (see h3rt.log)" :
+			result == WAIT_TIMEOUT ? "Stopped: the helper stopped answering (see h3rt.log)" :
+			"Stopped: helper wait failed (see h3hd.log)");
+		return false;
+	}
+	if (trace) traceReady = true;
+	else presentMode = mode;
 	GLuint64 v = 2ull * n;
 	glSemaphoreParameterui64vEXT(s_img.sem, GL_D3D12_FENCE_VALUE_EXT, &v);
 	GLenum lay[OUTPUTS];
