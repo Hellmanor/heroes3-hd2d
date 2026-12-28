@@ -53,6 +53,24 @@ vec2 midpointMotion(vec2 p) {
 	}
 	return best;
 }
+// Find the nearest complete thin stroke on a motion-compensated row.
+// Ignore clipped runs and broad regions such as the body behind a weapon.
+vec2 stroke(int i, vec2 q) {
+	vec2 hit = vec2(6,0);
+	int width = 0;
+	for (int x = -6; x <= 6; ++x) {
+		if (pixel(i,q+vec2(x,0)).a >= 0.5) {
+			++width;
+		} else if (width > 0) {
+			float centre = float(x) - 0.5*float(width+1);
+			if (width <= 3 && x-width > -6 && abs(centre) < abs(hit.x))
+				hit = vec2(centre,width);
+			width = 0;
+		}
+	}
+	return hit;
+}
+
 vec4 posePixel(int i, vec2 q) {
 	vec2 f = fract(q - 0.5);
 	return pixel(i, q + smoothstep(vec2(0), vec2(1), f) - f);
@@ -100,6 +118,14 @@ void main() {
 			vec2 off = (vec2(k%2,k/2)-0.5)*1.3;
 			vec2 uv = clamp(p/float(grid)+off,vec2(0.5),vec2(tiles)-0.5);
 			d += 0.25*textureLod(u_flow,vec3(uv/vec2(textureSize(u_flow,0).xy),layer),0.0).xy;
+		}
+		// Block smoothing can leave two copies of a fast, narrow stroke.
+		// Keep vertical motion and align the matched centres horizontally.
+		if (max(size.x,size.y) <= 96) {
+			vec2 a = stroke(0,p-vec2(0,phase*d.y));
+			vec2 b = stroke(1,p+vec2(0,(1.0-phase)*d.y));
+			if (min(a.y,b.y)>0.0 && abs(a.y-b.y)<=1.0 && abs(b.x-a.x)<=4.0)
+				d.x = b.x-a.x;
 		}
 		vec4 left = posePixel(0, p - phase*d);
 		vec4 right = posePixel(1, p + (1.0-phase)*d);
