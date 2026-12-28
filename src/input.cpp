@@ -120,6 +120,27 @@ static POINT to_game(POINT p) // from the window's pixels to the game's
 	auto at = [](LONG v, LONG a, LONG b, int n) { return (LONG)std::clamp((int)floor((v - a + .5) * n / (b - a)), 0, n - 1); };
 	return { at(p.x, q.left, q.right, g_game_w), at(p.y, q.top, q.bottom, g_game_h) };
 }
+// A town with another size for it or its windows: the point of the whole picture under this one of the screen's (game pixels)
+static bool town_resized() { return g_town_shown && (cfg.town_size < 1 || cfg.town_ui > 1); }
+static POINT in_town(POINT p)
+{
+	if (!town_resized() || g_menu) return p;
+	const float k = std::clamp(cfg.town_size, .4f, 1.f), cx = g_game_w / 2.f, cy = g_game_h / 2.f;
+	const int n = g_town_nwin;
+	if (n) { // a window is open: only what is in one counts, the topmost first
+		const float u = town_win_scale(g_game_w, g_game_h), x = cx + (p.x + .5f - cx) / u, y = cy + (p.y + .5f - cy) / u;
+		for (int i = n - 1; i >= 0; i--) if (const TownWin r = g_town_win[i]; x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h) return { (LONG)x, (LONG)y };
+		return { 0, 0 };
+	}
+	const int W = std::min(800, g_game_w), H = std::min(226, g_game_h);
+	if (g_town_panel) {
+		const float u = std::min(std::clamp(cfg.town_ui, 1.f, 2.5f), (float)g_game_w / W), foot = g_game_h * (1 + k) / 2;
+		const float x = (p.x + .5f - (g_game_w - W * u) / 2) / u, y = (p.y + .5f - (foot - H * u)) / u;
+		if (x >= 0 && x < W && y >= 0 && y < H) return { (LONG)((g_game_w - W) / 2 + x), (LONG)(g_game_h - H + y) };
+	}
+	auto at = [k](LONG v, int size) { return (LONG)std::clamp((int)floorf((v + .5f - size * (1 - k) / 2) / k), 0, size - 1); };
+	return { at(p.x, g_game_w), at(p.y, g_game_h) };
+}
 static void full_screen(bool on)
 {
 	static LONG style = 0x10ca0000; // the game's window
@@ -143,7 +164,7 @@ static void full_screen(bool on)
 static BOOL WINAPI h_cursor(POINT* p) // the game takes it as it is
 {
 	if (!GetCursorPos(p)) return FALSE;
-	if (g_hwnd && FULL) ScreenToClient(g_hwnd, p), *p = to_game(*p), ClientToScreen(g_hwnd, p);
+	if (g_hwnd && (FULL || town_resized())) ScreenToClient(g_hwnd, p), *p = in_town(to_game(*p)), ClientToScreen(g_hwnd, p);
 	return TRUE;
 }
 static BOOL WINAPI h_clip(const RECT* r) // HD Mod means the game's size
@@ -239,6 +260,7 @@ static LRESULT CALLBACK message(HWND h, UINT m, WPARAM w, LPARAM l)
 	if (g_menu) {
 		if (menu_message(m, w, mouse && m != WM_MOUSEWHEEL ? MAKELPARAM((short)LOWORD(l) * g_out_w / g_game_w, (short)HIWORD(l) * g_out_h / g_game_h) : l)) return 0;
 	}
+	if (mouse && m != WM_MOUSEWHEEL) { const POINT p = in_town({ (short)LOWORD(l), (short)HIWORD(l) }); l = MAKELPARAM(p.x, p.y); }
 	if (m == WM_MOUSEMOVE) g_mouse_u = (float)(short)LOWORD(l) / g_game_w, g_mouse_v = (float)(short)HIWORD(l) / g_game_h;
 	if (g_town_shown && mouse && m != WM_MOUSEWHEEL) {
 		const auto f = scene_latest();

@@ -21,6 +21,20 @@
 #define SCREEN at<char*>(at<uint32_t>(0x6992d0) + 0x40)
 
 bool g_town_shown;
+bool g_town_panel;
+TownWin g_town_win[8];
+int g_town_nwin;
+float town_win_scale(int W, int H) // about the screen's middle, so that they stay where they are to each other
+{
+	float u = std::clamp(cfg.town_ui, 1.f, 2.5f);
+	for (int i = 0; i < g_town_nwin; i++) {
+		const TownWin r = g_town_win[i];
+		const int ex = std::max(W / 2 - r.x, r.x + r.w - W / 2), ey = std::max(H / 2 - r.y, r.y + r.h - H / 2);
+		if (ex > 0) u = std::min(u, W / 2.f / ex);
+		if (ey > 0) u = std::min(u, H / 2.f / ey);
+	}
+	return std::max(u, 1.f);
+}
 float g_mouse_u = .5f, g_mouse_v = .5f;
 constexpr int TOWNS = 12; // castle .. conflux, and HotA's cove, factory, bulwark
 constexpr int PANEL = 226, PANEL_W = 800; // the interface under the painting
@@ -744,6 +758,10 @@ void town_picture(std::vector<uint32_t>& px, int w, int h)
 	auto at_ = [&](int x, int y) { x += sx, y += sy; return x >= 0 && y >= 0 && x < w && y < h ? px[(size_t)y * w + x] & 0xffffff : 0u; };
 	float dim = 1;
 	s_panel = { (w - W) / 2, h - H, W, H };
+	g_town_panel = !whole;
+	const int first = std::max((int)over.size() - 8, 0); // (the topmost)
+	for (int i = first; i < (int)over.size(); i++) g_town_win[i - first] = { over[i].x, over[i].y, over[i].w, over[i].h };
+	g_town_nwin = (int)over.size() - first;
 	if (over.empty() || was.size() != (size_t)W * H) { was.resize((size_t)W * H); for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) was[(size_t)y * W + x] = at_(x, y); }
 	else { // the game darkens what is behind some of its windows: as much as the panel
 		float a = 0, b = 0;

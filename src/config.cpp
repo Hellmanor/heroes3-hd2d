@@ -39,6 +39,8 @@ const Opt OPTS[] = {
 	F(battle_grass, "Grass", nullptr, 0, 2),
 	H("Towns"),
 	I(town, "Towns in 3D", "Off: the game's own picture. Towns that a mod paints stay as the mod shows them", 0, 1, nullptr),
+	F(town_size, "Town size", "Less than 1: the whole town screen smaller, in the middle", .4f, 1),
+	F(town_ui, "Window and panel size", "The building windows and the army panel in a town", 1, 2.5f),
 	F(town_sway, "Slow camera movement", "0: the camera stands still", 0, 2),
 	F(town_follow, "Camera follows the mouse", "0: it doesn't", 0, 2),
 	I(town_light, "Town lighting", nullptr, 0, 2, "Weekly cycle\0Day\0Evening\0"),

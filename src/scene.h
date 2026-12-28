@@ -158,6 +158,11 @@ bool battle_drag(UINT m, WPARAM w, int x, int y); // the camera's: middle button
 
 struct Camera;
 // town.cpp (the game's thread)
+extern bool g_town_panel;                  // its panel is there, no window takes its place
+struct TownWin { int x, y, w, h; };         // a window over the town, in the game's pixels
+extern TownWin g_town_win[8];
+extern int g_town_nwin;
+float town_win_scale(int W, int H);        // how large they are shown: what was asked for, as far as they fit
 extern bool g_town_shown;                  // the last picture is a town in 3D
 extern float g_mouse_u, g_mouse_v;         // where the mouse is in the window (0..1)
 bool town_on();
