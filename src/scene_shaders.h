@@ -222,8 +222,19 @@ void main()
 
 // Enlarges the art: a Lanczos kernel turned and stretched along the edges it finds (AMD's FSR 1, on the art's own pixels
 // instead of the screen's), then sharper by u_crisp at the same scale: the last pass's sharpening only reaches single pixels
-// of the screen, the art's are two or three of them. ART(ivec2): a pixel, premultiplied.
+// of the screen, the art's are two or three of them. ART(ivec2): a pixel, premultiplied;
+// or PIC, UP times as large, after a filter of its own (art.cpp).
+// Or a plain stretch instead, by FILTER, as HD Mod's list has them: 1 Hermite, 3 linear and sharper, 4 cubic, 5 Lanczos.
 static const char* ENLARGE = R"(
+#ifndef PIC
+#define PIC ART
+#define UP 1.0
+#endif
+#ifndef FILTER
+#define FILTER 0
+#endif
+vec2 g_dx, g_dy; // a pixel of the screen, in the art's
+#if FILTER == 0 || FILTER == 2 || FILTER == 6
 uniform float u_crisp;
 void edge(inout vec2 dir, inout float len, float w, float A, float B, float C, float D, float E)
 {
@@ -232,13 +243,13 @@ void edge(inout vec2 dir, inout float len, float w, float A, float B, float C, f
 }
 vec4 enlarge(vec2 t)
 {
-	vec2 pp = t - 0.5, fp = floor(pp);
+	vec2 pp = t * UP - 0.5, fp = floor(pp);
 	pp -= fp;
 	ivec2 i = ivec2(fp);
 	const ivec2 O[12] = ivec2[](ivec2(0, -1), ivec2(1, -1), ivec2(-1, 0), ivec2(0, 0), ivec2(1, 0), ivec2(2, 0), ivec2(-1, 1), ivec2(0, 1), ivec2(1, 1), ivec2(2, 1), ivec2(0, 2), ivec2(1, 2));
 	vec4 c[12];
 	float l[12];
-	for (int k = 0; k < 12; k++) c[k] = ART(i + O[k]), l[k] = dot(c[k], vec4(0.3, 0.6, 0.1, 0.5));
+	for (int k = 0; k < 12; k++) c[k] = PIC(i + O[k]), l[k] = dot(c[k], vec4(0.3, 0.6, 0.1, 0.5));
 	vec2 dir = vec2(0.0);
 	float len = 0.0;
 	edge(dir, len, (1.0 - pp.x) * (1.0 - pp.y), l[0], l[2], l[3], l[4], l[7]);
@@ -262,6 +273,52 @@ vec4 enlarge(vec2 t)
 	vec3 more = (sum.rgb - low.rgb / lall) * u_crisp * smoothstep(0.6, 1.0, low.a / lall); // (not where the picture ends)
 	return vec4(clamp(sum.rgb + more, mn.rgb * 0.8, mix(mx.rgb, vec3(sum.a), 0.2)), sum.a);
 }
+#else
+const int REACH = FILTER == 5 ? 3 : FILTER == 4 ? 2 : 1;
+float weight(float d) // of a pixel that far away
+{
+#if FILTER == 5
+	d = max(d * 3.14159265, 1e-3);
+	return sin(d) * sin(d / 3.0) / (d * d);
+#elif FILTER == 4
+	return d < 1.0 ? (1.5 * d - 2.5) * d * d + 1.0 : ((2.5 - 0.5 * d) * d - 4.0) * d + 2.0;
+#elif FILTER == 1
+	d = 1.0 - d;
+	return d * d * d * (d * (d * 6.0 - 15.0) + 10.0);
+#else
+	return 1.0 - d;
+#endif
+}
+vec4 stretched(vec2 t)
+{
+	vec2 pp = t - 0.5, fp = floor(pp);
+	pp -= fp;
+	vec4 sum = vec4(0.0);
+	float all = 0.0, lo = 1.0, hi = 0.0;
+	for (int y = 1 - REACH; y <= REACH; y++) for (int x = 1 - REACH; x <= REACH; x++) {
+		vec4 c = ART(ivec2(fp) + ivec2(x, y));
+		float w = weight(abs(float(x) - pp.x)) * weight(abs(float(y) - pp.y));
+		sum += c * w, all += w;
+		if ((x == 0 || x == 1) && (y == 0 || y == 1)) lo = min(lo, c.a), hi = max(hi, c.a);
+	}
+	sum /= all;
+	sum.a = clamp(sum.a, lo, hi); // (no ring around a figure)
+	return vec4(clamp(sum.rgb, 0.0, sum.a), sum.a);
+}
+vec4 enlarge(vec2 t)
+{
+	vec4 c = stretched(t);
+#if FILTER == 3
+	vec3 more = 4.0 * c.rgb;
+	for (int k = 0; k < 4; k++) {
+		vec4 n = stretched(t + (k < 2 ? g_dx : g_dy) * float(k % 2 * 2 - 1));
+		more -= n.rgb + (c.a - n.a) * c.rgb / max(c.a, 0.004); // (where the picture ends, its own colour goes on)
+	}
+	c.rgb = clamp(c.rgb + 0.14 * more, 0.0, c.a);
+#endif
+	return c;
+}
+#endif
 )";
 
 static const char* GROUND_LIB = R"(
@@ -296,6 +353,7 @@ vec3 groundAt(vec2 p, vec2 dx, vec2 dy, bool fine, out float bump)
 	vec3 col = mix(bedAt(p), c.rgb / max(c.a, 0.02), smoothstep(0.02, 0.6, c.a));
 	float g = 0.0, l = dot(col, vec3(0.3, 0.6, 0.1));
 #ifdef ART
+	g_dx = dx, g_dy = dy;
 	if (fine && px < 1.0) c = mix(enlarge(t), c, smoothstep(0.8, 1.0, px)), col = mix(bedAt(p), c.rgb / max(c.a, 0.02), smoothstep(0.02, 0.6, c.a));
 #endif
 	for (int k = 0; k < 3; k++) { // finer than the art, gone where it would be smaller than a pixel
@@ -575,6 +633,11 @@ vec4 atlas(vec2 t) {
 	if (v_c.z < 0.0) return textureLod(u_pose, vec3(t / vec2(textureSize(u_pose, 0).xy), -v_c.z - 1.0), 0.0);
 	return textureLod(u_atlas, vec3(t / 4096.0, v_c.z), 0.0);
 }
+#ifdef FILTER
+layout(binding = 12) uniform sampler2DArray u_tags;
+layout(binding = 13) uniform sampler2DArray u_ptags;
+vec4 TAG(ivec2 p) { return v_c.z < 0.0 ? texelFetch(u_ptags, ivec3(p, int(-v_c.z - 1.0)), 0) : texelFetch(u_tags, ivec3(p, int(v_c.z + 0.5)), 0); }
+#endif
 )";
 static const char* CARD_FS = R"(
 noperspective in vec2 v_uv;
@@ -623,6 +686,7 @@ void main()
 	}
 	vec2 t = clamp(v_uv, v_rect.xy - 0.5, v_rect.xy + v_rect.zw + 0.5);
 	float mag = max(length(dFdx(v_uv)), length(dFdy(v_uv)));
+	g_dx = dFdx(v_uv), g_dy = dFdy(v_uv);
 	vec4 c = mag < 1.0 ? mix(enlarge(t), atlas(t), smoothstep(0.8, 1.0, mag)) : atlas(t);
 	if (mag > 1.3) { // made smaller: the average of what a pixel covers
 		vec2 a = dFdx(v_uv) * 0.25, b = dFdy(v_uv) * 0.25;
