@@ -4,6 +4,7 @@ struct Config {
 	int town_light = 0; // weekly, day, evening
 	float nr_stability = 0;
 	int window_mode = 0;
+	int background_fps = 15;
 	int era_hd = 0;
 	int on = 1;               // off: the game's own picture
 	int vsync = 1;
