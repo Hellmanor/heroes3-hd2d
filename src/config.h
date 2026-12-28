@@ -13,6 +13,7 @@ struct Config {
 	int truetype = 0;
 	int perf_overlay = 0;
 	float render_scale = 1;   // 3D resolution relative to the window
+	int dynamic_fps = 0;
 	float pitch = 67, fov = 57, zoom = 1.06f; // the camera: degrees down, field of view, zoom
 	float tall = 1.09f;           // things: 1 as they are drawn
 	int smooth = 1;           // moving things and scrolling between two of the game's steps
