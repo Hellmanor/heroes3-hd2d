@@ -46,6 +46,12 @@ bool dark_town(int type); // painted by the light of its fires and windows
 void town_upload(const World& w, double now);
 void town_draw(const World& w, int what, const TownLight& l, double now);
 
+// art.cpp
+constexpr int SCALEFX = 2, SUPER_XBR = 6;
+inline bool art_tagged(int filter) { return filter == SCALEFX || filter == SUPER_XBR; } // with passes of its own; the other art filters are all in ENLARGE
+extern const char* ART_FILTER; // before ENLARGE; needs ART, TAG and FILTER
+bool art_filter(int which, GLuint pic, int layer, int x, int y, int w, int h, GLuint tags, int pad = 0); // layer -1: pic isn't an array; pad: its border is looked at, not written
+
 // nature.cpp
 GLuint nature_program(bool shadow);
 void nature_draw(const MapData& m, const Siege& s, float night);
