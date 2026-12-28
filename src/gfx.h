@@ -30,6 +30,7 @@ extern int g_game_w, g_game_h;             // the size of the game's own picture
 RECT picture_in(int w, int h);             // (input.cpp) its place in a window of that size
 
 // hd.cpp (renderer's thread)
+struct Inst { float a[4], b[4], c[4], d[4], e[4], f[4], detail[8]; }; // = CARD_VS
 void hd_init();
 GLuint hd_render(const World& a, const World& b, float t, int w, int h, double now); // from a toward b, t 0..1
 void hd_upload(const World& w);
@@ -54,5 +55,3 @@ void nature_draw(const MapData& m, const Siege& s, float night);
 extern const char* FFT_WAVES_GLSL;
 bool fft_waves_update(double time, float amp);
 void fft_waves_bind(GLuint prog, int unit);
-
-struct Inst { float a[4], b[4], c[4], d[4], e[4], f[4]; }; // = CARD_VS

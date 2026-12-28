@@ -391,6 +391,34 @@ static int s_type = -1;
 static bool mirrored(int id) { return s_type == 9 && (id == 35 || id == 42); } // the cove's temple: its painted reflection goes, the water has one
 static Own own(int type, int id) { for (const Own& o : OWN) if (o.type == type && o.id == id) return o; return {}; }
 typedef void(__thiscall* def_t)(void*, int, int, int, int, int, int, void*, int, int, int, int, int, int, int);
+// A town DEF can contain a static building followed by transparent overlays.
+// Reserve every pixel changed by any overlay before the base enters the 4x atlas.
+// The atlas caches by DEF frame, so the mask must not depend on the first pose seen.
+static const uint8_t* town_motion(void* d, int count, int w, int h)
+{
+	static std::unordered_map<std::string, std::vector<uint8_t>> masks;
+	const char* name = (const char*)d + 4;
+	std::string key(name, strnlen(name, 12));
+	key += "/" + std::to_string(w) + "/" + std::to_string(h) + "/" + std::to_string(count);
+	auto [it, fresh] = masks.try_emplace(key);
+	auto& mask = it->second;
+	if (!fresh) return mask.data();
+	mask.resize(size_t(w) * h);
+	std::vector<uint32_t> base(mask.size()), pose;
+	for (uint32_t background : {0u, 0xffffffu}) {
+		std::fill(base.begin(), base.end(), background);
+		((def_t)0x47b610)(d, 0, 0, 0, 0, w, h, base.data(), 0, 0, w, h, w * 4, 0, 1);
+		for (int f = 1; f < count; ++f) {
+			pose = base;
+			((def_t)0x47b610)(d, 0, f, 0, 0, w, h, pose.data(), 0, 0, w, h, w * 4, 0, 1);
+			for (size_t j = 0; j < mask.size(); ++j)
+				if (pose[j] != base[j]) mask[j] = 5; // protected in EraFrame::paint
+		}
+	}
+	if (g_test) logf("Town motion %.12s: %d poses, %d protected pixels", name, count,
+		int(std::count(mask.begin(), mask.end(), 5)));
+	return mask.data();
+}
 static std::shared_ptr<const TownPic> picture(const int* b, int frame, int x0, int y0, int soft, const TownLand& land) // frame: over the first one, or alone. What of it is the painting again is left out
 {
 	void* d = (void*)b[8];
@@ -557,9 +585,25 @@ static std::shared_ptr<const TownPic> picture(const int* b, int frame, int x0, i
 		if (f < 1 && c) c = (uint32_t)((c >> 24) * f) << 24 | (uint32_t)((c >> 16 & 255) * f) << 16 | (uint32_t)((c >> 8 & 255) * f) << 8 | (uint32_t)((c & 255) * f);
 	}
 	EraFrame art{(const char*)d + 4, 0, 0, w, h};
-	if (b[0] >= 3 && frame) art.paint(pic->px.data(), 0, 0, w, h, w);
-	art.frame = frame;
-	art.paint(pic->px.data(), 0, 0, w, h, w);
+	if (b[0] >= 3 && (era_has(art.name, 0, 0) || era4_has(art.name, 0, 0))) {
+		const int count = b[0] == 10 && s_type == 5 && b[7] == 0x15 ? 20 : b[0];
+		if (count <= 512 && size_t(w) * h * count <= 16000000) {
+			const auto* mask = town_motion(d, count, w, h);
+			art.paint(pic->px.data(), 0, 0, w, h, w, mask, w);
+			pic->tile = art.tile();
+			pic->tile.animated = mask;
+			pic->tile.stride = w;
+			pic->tile.rows = h;
+			if (frame && era_complete(art.name, 0, count)) {
+				art.frame = frame;
+				art.paint(pic->px.data(), 0, 0, w, h, w);
+			}
+		}
+	} else if (b[0] < 3) {
+		art.frame = frame;
+		art.paint(pic->px.data(), 0, 0, w, h, w);
+		pic->tile = art.tile();
+	}
 	std::unordered_map<int, float[6]> glow;
 	for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
 		uint32_t& c = pic->px[(size_t)y * w + x];
@@ -934,6 +978,8 @@ uniform vec3 u_sunw;
 uniform float u_drift; // below 0: a clear night, its stars stay; northern lights
 uniform float u_burn; // what's bright on it shines by itself
 #ifdef PART
+layout(binding=16) uniform sampler2D u_detail4;
+uniform vec4 u_detailRect[2];
 vec4 plain(vec2 t) { return textureLod(u_parts, vec3(t * u_from.zw, g_layer), 0.0); }
 #else
 vec4 plain(vec2 t) { return textureLod(u_art, t * u_from.zw, 0.0); }
@@ -997,6 +1043,11 @@ void main()
 	g_layer = u_state.x;
 	vec4 c = enlarge(t);
 	if (u_state.z < 1.0) { g_layer = u_state.y; c = mix(enlarge(t), c, u_state.z); g_layer = u_state.x; }
+	vec2 local4 = (v_p + u_detailRect[1].xy)*4.0;
+	if (u_detailRect[0].z > 0.0 && c.a > 0.98 && all(greaterThanEqual(local4,vec2(0.5))) && all(lessThanEqual(local4,u_detailRect[0].zw-0.5))) {
+		vec4 d4 = textureLod(u_detail4,(u_detailRect[0].xy+local4)/8192.0,0.0);
+		c.rgb = mix(c.rgb,d4.rgb*c.a,smoothstep(0.8,1.0,d4.a));
+	}
 	if (min(edge_.x, edge_.y) < -0.01) c = vec4(0.0);
 	vec4 k = textureLod(u_deep, t * u_from.zw, 0.0);
 	float age = u_state.w > 3.0 ? u_state.w - 4.0 : u_state.w; // (+ 4: some of it is smoke)
@@ -1267,6 +1318,9 @@ void town_draw(const World& f, int what, const TownLight& L, double t) // its pr
 		const TownPart& q = o.parts[i];
 		const Slot& s = s_slots[i];
 		if (!s.w || (q.soft == 2 && what == TOWN_PARTS_SHADOW) || (what == TOWN_MIRROR && o.type == 9 && (q.id == 36 || q.id == 43))) continue; // (the whirlpool lies in the water)
+		float uv[8] = {};
+		era4_uv(q.pic->tile,uv);
+		glUniform4fv(glGetUniformLocation(p,"u_detailRect"),2,uv);
 		glUniform1f(burn, q.burns);
 		const float age = q.since ? (float)std::clamp((now() - q.since) / 1.6, 0., 1.) : 1.f;
 		glUniform4f(state, (float)s.layer, (float)(s.layer ^ 1), s.moves && cfg.smooth ? (float)std::clamp((t - s.t) / .15, 0., 1.) : 1.f, q.soft == 2 ? -1.f : age + q.soft * 4);

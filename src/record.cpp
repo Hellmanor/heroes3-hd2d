@@ -141,6 +141,7 @@ static uint32_t colour(const Def* d, int i) { const uint8_t* p = d->pal24 + 0x1c
 static bool bright(const Def* d, int i) { const uint8_t* p = d->pal24 + 0x1c + i * 3; return std::max({ p[0], p[1], p[2] }) > 63; }
 
 static std::unordered_map<uint64_t, Img> s_img;
+static std::unordered_map<uint64_t, int> s_quality;
 static std::unordered_map<uint32_t, std::vector<bool>> s_masks; // (pic_key) their solid pixels, from the top: for the mouse
 static Shape s_shape[MAX_SHAPES];
 static int s_sx, s_sy, s_sh, s_sl;
@@ -159,7 +160,7 @@ static void place(int w, int h, Img& m)
 {
 	if (try_place(w, h, m)) return;
 	logf("sprite atlas full (%u pictures): starting over", (unsigned)s_masks.size());
-	s_img.clear(), s_masks.clear(), s_sx = s_sy = s_sh = s_sl = 0, g_atlas_gen++;
+	s_quality.clear(), s_img.clear(), s_masks.clear(), s_sx = s_sy = s_sh = s_sl = 0, g_atlas_gen++;
 	{ std::lock_guard<std::mutex> l(s_mx); s_up.clear(), s_reset = true; }
 	try_place(w, h, m);
 }
@@ -227,6 +228,70 @@ static int vent_of(const Def* d) // 1 + which of VENTS; 0: no volcano, or with t
 	if (fresh) for (const Vent& v : VENTS) if (!_strnicmp(d->name, v.name, 12)) it->second = 1 + int(&v - VENTS);
 	return it->second;
 }
+// Group incomplete map animations by the nearest available native pose.
+// A replacement may cover only pixels shared by every pose using that entry.
+struct LoopArt {
+    bool fullDetail = false;
+    std::vector<int> source;
+    std::vector<std::vector<uint8_t>> masks;
+};
+static const LoopArt& loopArt(const Def* d,int count) {
+    // The renderer holds pointers to finished masks. Never mutate or evict them.
+    static std::unordered_map<uint64_t,LoopArt> cache;
+    auto [it,fresh]=cache.try_emplace(name_key(d)^uint64_t(count));
+    auto& out=it->second;
+    if (!fresh || count>512) return out;
+    std::vector<int> available;
+    for (int i=0;i<count;++i) if (era_has(d->name,0,i)) available.push_back(i);
+    if (available.empty() || !d->group[0]->f[0]) return out;
+    out.fullDetail = era4_loaded() && std::all_of(available.begin(),available.end(),
+        [&](int i){return era4_has(d->name,0,i);});
+    auto first=d->group[0]->f[0];
+    const int W=first->W,H=first->H;
+    if (W<=0 || H<=0 || W>512 || H>512 || W*H*count>4000000) return out;
+    std::vector<std::vector<uint32_t>> raw(count);
+    for (int n=0;n<count;++n) {
+        auto r=d->group[0]->f[n];
+        std::vector<uint8_t> ix;
+        std::vector<uint32_t> col;
+        if (!pixels(d,0,n,ix,&col) || r->W!=W || r->H!=H || r->x<0 || r->y<0 ||
+            r->w>W-r->x || r->h>H-r->y) return out;
+        raw[n].resize(W*H);
+        for (int y=0;y<r->h;++y) for (int x=0;x<r->w;++x) {
+            int k=y*r->w+x;
+            raw[n][(r->y+y)*W+r->x+x]=col.empty()?ix[k]:col[k];
+        }
+    }
+    out.source.resize(count);
+    out.masks.resize(count);
+    for (int n=0;n<count;++n) {
+        out.source[n]=n;
+        if (era_has(d->name,0,n)) continue;
+        // Match visible artwork, never the often much larger blank background.
+        int best=-1;
+        float score=0.f;
+        for (int j:available) {
+            int overlap=0,area=0;
+            const auto& mask=out.masks[j];
+            for (int k=0;k<W*H;++k) {
+                auto a=raw[n][k], b=raw[j][k];
+                if (a<=7 && b<=7) continue;
+                ++area;
+                if (a==b && (mask.empty() || !mask[k])) ++overlap;
+            }
+            if (area && overlap>score*area) {score=float(overlap)/area;best=j;}
+            if (score==1.f) break;
+        }
+        // Never paint a different monster into a gap on a shared attack sheet.
+        if (score<0.08f || best<0) {out.source[n]=-1;continue;}
+        out.source[n]=best;
+        auto& mask=out.masks[best];
+        mask.resize(W*H);
+        for (int k=0;k<W*H;++k) if (raw[best][k]!=raw[n][k]) mask[k]=5;
+    }
+    if (g_test) logf("Loop %.12s %d of %d",d->name,(int)available.size(),count);
+    return out;
+}
 static const Img* image(const Def* d, int g, int f, int flag)
 {
 	const int vent = vent_of(d);
@@ -271,8 +336,49 @@ static const Img* image(const Def* d, int g, int f, int flag)
 			up.px[(size_t)(y + 1) * up.w + x + 1] = c, mask[(size_t)y * m.w + x] = true;
 			if (p != 5 && glows(c)) m.ex += m.ox + x, m.ey += m.oy + m.h - 1 - y, m.emit++, sum[0] += c & 255, sum[1] += c >> 8 & 255, sum[2] += c >> 16 & 255;
 		}
-	EraFrame{d->name, g, f, q->W, q->H}.paint(up.px.data() + up.w + 1,
-		m.ox, q->y + y0, m.w, m.h, up.w, flag >= -1 ? px.data() + y0 * q->w + x0 : nullptr, q->w);
+    const int count = frames(d,g);
+    int quality = 2;
+    int source=f;
+    const uint8_t* moving=nullptr;
+    if (count>1 && era_loaded()) {
+        auto [it,fresh]=s_quality.try_emplace(k-(uint64_t(f)<<8),0);
+        if (fresh) it->second=era_complete(d->name,g,count);
+        quality=it->second;
+        if (!quality && !g && !_strnicmp(d->name,"av",2)) {
+            const auto& loop=loopArt(d,count);
+            if ((int)loop.source.size()==count) {
+                source=loop.source[f];
+                if (source<0) {
+                    if (era4_loaded()) up.tile.id=-1; // cubic detail for wholly new poses
+                    if (g_test) logf("Scaled %.12s %d",d->name,f);
+                } else {
+                    const auto& dyn=loop.masks[source];
+                    if (!dyn.empty()) moving=dyn.data();
+                    // A partial detail set cannot supply a stable resolution across the loop.
+                    quality=loop.fullDetail ? 2 : 1;
+                }
+            }
+        }
+    }
+    if (quality) {
+        EraFrame art{d->name,g,source,q->W,q->H};
+        std::vector<uint8_t> protectedPixels;
+        if (moving || flag>=-1) {
+            protectedPixels.resize(m.w*m.h);
+            for (int y=0;y<m.h;++y) for (int x=0;x<m.w;++x)
+                if ((moving && moving[(q->y+y0+y)*q->W+m.ox+x]) ||
+                    (flag>=-1 && px[(y0+y)*q->w+x0+x]==5)) protectedPixels[y*m.w+x]=5;
+        }
+        art.paint(up.px.data()+up.w+1,m.ox,q->y+y0,m.w,m.h,up.w,
+                  protectedPixels.empty()?nullptr:protectedPixels.data(),m.w);
+        if (quality==2) {
+            up.tile=art.tile(m.ox,q->y+y0);
+            if (moving && up.tile.id) {
+                up.tile.animated=moving; up.tile.stride=q->W; up.tile.rows=q->H;
+            }
+        }
+        if (g_test && moving) logf("Mapped %.12s %d to %d detail %d",d->name,f,source,up.tile.id);
+    }
 	if (m.emit) {
 		m.ex /= m.emit, m.ey /= m.emit;
 		for (int k = 0; k < 3; k++) m.glow |= (uint32_t)(sum[k] / m.emit) << (8 * k);
@@ -289,7 +395,7 @@ bool atlas_solid(const Spr& s, int x, int y)
 	const auto m = s_masks.find(pic_key(s.u, s.v, s.layer));
 	return m != s_masks.end() && m->second.size() == (size_t)s.w * s.h && m->second[(size_t)(s.h - 1 - y) * s.w + x];
 }
-Img atlas_add(const uint32_t* px, int w, int h)
+Img atlas_add(const uint32_t* px, int w, int h, EraTile tile)
 {
 	Img m;
 	m.w = w, m.h = h;
@@ -297,6 +403,7 @@ Img atlas_add(const uint32_t* px, int w, int h)
 	SprUpload up{ m.u, m.v, uint16_t(w + 2), uint16_t(h + 2), m.layer, std::vector<uint32_t>((size_t)(w + 2) * (h + 2)) };
 	m.u++, m.v++;
 	auto& mask = s_masks[pic_key(m.u, m.v, m.layer)];
+	up.tile = tile;
 	mask.assign((size_t)w * h, false);
 	uint32_t sum[3] = {};
 	for (int y = 0; y < h; y++)

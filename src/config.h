@@ -5,6 +5,7 @@ struct Config {
 	float nr_stability = 0;
 	int window_mode = 0;
 	int era_hd = 0;
+	int era_4x = 0;
 	int on = 1;               // off: the game's own picture
 	int vsync = 1;
 	int clear_text = 1;

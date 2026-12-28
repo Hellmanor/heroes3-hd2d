@@ -462,7 +462,7 @@ void main()
 
 // sprites: each a sheet of small squares that follows the thing's depth (record.cpp, make_shape)
 static const char* CARD_VS = R"(
-struct Inst { vec4 a, b, c, d, e, f; };
+struct Inst { vec4 a, b, c, d, e, f, detail, origin; };
 layout(std430, binding = 0) readonly buffer Insts { Inst u_inst[]; };
 layout(binding = 9) uniform sampler2DArray u_shape; // SHAPE x SHAPE: front, back, where it touches the ground: px north of the picture's lower edge
 uniform int u_base, u_mode;  // 0 what lies on the ground, 1 what stands, 2 its front and 3 its back as casters, 4 contact shadows, 5 seen through a wall, 6 upside down in the water
@@ -471,7 +471,7 @@ uniform float u_tall;        // a pixel of height, on the screen
 uniform float u_nearer;      // battles: before what is this much closer, or it would be cut by the ground
 uniform vec4 u_peye, u_pcam; // the camera of the last picture
 noperspective out vec2 v_uv; // atlas texels
-flat out vec4 v_c, v_rect;
+flat out vec4 v_c, v_rect, v_detail, v_origin;
 flat out int v_fx;
 flat out vec4 v_line;
 out vec3 v_view, v_n;
@@ -513,6 +513,7 @@ void main()
 	vec2 q = u_mode == 4 ? Q[gl_VertexID % 6] : (Q[gl_VertexID % 6] + vec2(cell % N, cell / N)) / float(N);
 	if ((u_mode == 2 || u_mode == 3) && (fx & 16) != 0) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; } // (a battlefield's painted background throws no shadow)
 	bool flip = (fx & 128) != 0;
+	v_detail = s.detail; v_origin = s.origin;
 	v_c = s.c, v_rect = vec4(s.c.xy, s.b.xy), v_q = q * 2.0 - 1.0, v_fx = fx, v_line = s.f, v_lift = s.e.w;
 	vec2 full = s.a.zw + vec2(q.x, 1.0 - q.y) * s.b.xy; // from the left, from below
 	vec2 at_ = vec2(s.a.x + (flip ? s.b.z - full.x : full.x), full.y) - vec2(s.e.x, s.a.y - s.e.y); // from its foot
@@ -566,19 +567,30 @@ void main()
 static const char* CARD_ART = R"(
 layout(binding = 8) uniform sampler2DArray u_atlas;
 layout(binding = 11) uniform sampler2DArray u_pose;
-flat in vec4 v_c;
+flat in vec4 v_c, v_detail, v_origin;
+flat in vec4 v_rect;
+layout(binding=16) uniform sampler2D u_detail4;
+// Reconstruct the four neighbouring texels of a virtual 4x Catmull-Rom
+// texture. Combine their separable weights before fetching the original
+// sprite, so even newly interpolated poses need no extra atlas storage.
+float cubic4(float d) {
+	d = abs(d);
+	return d < 1.0 ? 1.0 + d*d*(1.5*d-2.5) : d < 2.0 ? -0.5*(d-1.0)*(d-2.0)*(d-2.0) : 0.0;
+}
 vec4 ART(ivec2 p) {
+	// Map atlas entries have only one transparent pixel of padding.
+	if (any(lessThan(p, ivec2(v_rect.xy))) || any(greaterThanEqual(p, ivec2(v_rect.xy + v_rect.zw)))) return vec4(0.0);
 	if (v_c.z < 0.0) return texelFetch(u_pose, ivec3(p, int(-v_c.z - 1.0)), 0);
 	return texelFetch(u_atlas, ivec3(p, int(v_c.z + 0.5)), 0);
 }
 vec4 atlas(vec2 t) {
+	if (any(lessThan(t, v_rect.xy - 0.5)) || any(greaterThan(t, v_rect.xy + v_rect.zw + 0.5))) return vec4(0.0);
 	if (v_c.z < 0.0) return textureLod(u_pose, vec3(t / vec2(textureSize(u_pose, 0).xy), -v_c.z - 1.0), 0.0);
 	return textureLod(u_atlas, vec3(t / 4096.0, v_c.z), 0.0);
 }
 )";
 static const char* CARD_FS = R"(
 noperspective in vec2 v_uv;
-flat in vec4 v_rect;
 flat in int v_fx;
 flat in vec4 v_line;
 in vec3 v_view, v_n;
@@ -624,6 +636,33 @@ void main()
 	vec2 t = clamp(v_uv, v_rect.xy - 0.5, v_rect.xy + v_rect.zw + 0.5);
 	float mag = max(length(dFdx(v_uv)), length(dFdy(v_uv)));
 	vec4 c = mag < 1.0 ? mix(enlarge(t), atlas(t), smoothstep(0.8, 1.0, mag)) : atlas(t);
+	if ((v_detail.z < 0.0 || (v_detail.z > 0.0 && v_c.z < 0.0 && v_origin.z < 0.5)) && mag < 1.0 && c.a > 0.01) {
+		vec2 grid = t*4.0-0.5, blend = fract(grid);
+		vec2 source = (floor(grid)+0.5)*0.25-0.5;
+		ivec2 base = ivec2(floor(source));
+		vec2 phase = fract(source);
+		vec2 weights[5];
+		for (int i=0; i<5; ++i) {
+			vec2 d = vec2(i-1)-phase;
+			weights[i] = mix(vec2(cubic4(d.x),cubic4(d.y)),vec2(cubic4(d.x-0.25),cubic4(d.y-0.25)),blend);
+		}
+		vec4 sum = vec4(0.0);
+		for (int j=0; j<5; ++j) for (int i=0; i<5; ++i) {
+			float w = weights[i].x*weights[j].y;
+			ivec2 p = base+ivec2(i-1,j-1);
+			if (w != 0.0 && all(greaterThanEqual(p,ivec2(v_rect.xy))) && all(lessThan(p,ivec2(v_rect.xy+v_rect.zw))))
+				sum += w*ART(p);
+		}
+		if (sum.a > 0.1) c.rgb = mix(c.rgb,clamp(sum.rgb/sum.a,0.0,1.0)*c.a,1.0-smoothstep(0.8,1.0,mag));
+	}
+	vec2 logical = t-v_rect.xy;
+    vec2 local4 = (logical + v_origin.xy)*4.0;
+	if ((v_c.z >= 0.0 || v_origin.z > 0.5) && v_detail.z > 0.0 && c.a > 0.98 && all(greaterThanEqual(local4,vec2(0.5))) && all(lessThanEqual(local4,v_detail.zw-0.5))) {
+		vec4 d4 = textureLod(u_detail4,(v_detail.xy+local4)/8192.0,0.0);
+		// Do not replace an intermediate pose with the next frame's highlights.
+        float coverage = smoothstep(0.8,1.0,d4.a);
+        c.rgb = mix(c.rgb,d4.rgb*c.a,coverage*(1.0-smoothstep(1.0,1.3,mag)));
+	}
 	if (mag > 1.3) { // made smaller: the average of what a pixel covers
 		vec2 a = dFdx(v_uv) * 0.25, b = dFdy(v_uv) * 0.25;
 		c = 0.25 * (atlas(t + a + b) + atlas(t + a - b) + atlas(t - a + b) + atlas(t - a - b));

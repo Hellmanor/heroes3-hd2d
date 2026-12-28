@@ -172,7 +172,7 @@ void hd_init()
 }
 
 // ---------------------------------------------------------------- the scene for the ray tracer
-struct Pic { uint32_t mask[H3RT_MASK_W * H3RT_MASK_H / 32], thumb[H3RT_THUMB_W * H3RT_THUMB_H], used, slot; }; // a sprite, small, and its outline
+struct Pic { EraTile tile; uint32_t mask[H3RT_MASK_W * H3RT_MASK_H / 32], thumb[H3RT_THUMB_W * H3RT_THUMB_H], used, slot; }; // a sprite, small, and its outline
 static std::unordered_map<uint32_t, Pic> s_pics; // by atlas place
 static std::vector<uint32_t> s_tile_col;
 static V3 turn(V3 d) { return { d.x * s_eye.yc + d.y * s_eye.ys, d.y * s_eye.yc - d.x * s_eye.ys, d.z }; } // as the camera; back
@@ -183,7 +183,7 @@ static void add_pic(const SprUpload& up) // (has a border of 1)
 {
 	const int w = up.w - 2, h = up.h - 2;
 	if (w <= 0 || h <= 0) return;
-	Pic p = {};
+	Pic p = {}; p.tile = up.tile;
 	auto box = [&](int gx, int gy, int nx, int ny, float out[4]) { // the average of a cell of an nx * ny grid, row 0 at the bottom
 		const int x0 = gx * w / nx, x1 = std::max(x0 + 1, (gx + 1) * w / nx), y0 = (ny - 1 - gy) * h / ny, y1 = std::max(y0 + 1, (ny - gy) * h / ny);
 		float c[3] = {}, a = 0;
@@ -385,6 +385,7 @@ void hd_upload(const World& f)
 	bool reset;
 	scene_uploads(up, sh, reset);
 	if (reset || f.town) creature::reset();
+	era4_bind();
 	if (reset) s_pics.clear();
 	for (auto& u : up) add_pic(u), glTextureSubImage3D(t_atlas, 0, u.u, u.v, u.layer, u.w, u.h, 1, GL_RGBA, GL_UNSIGNED_BYTE, u.px.data()); // (alpha is 0 or 1: premultiplied as they are)
 	for (auto& s : sh) s_shapes[s.first] = s.second, glTextureSubImage3D(t_shape, 0, 0, 0, s.first, SHAPE, SHAPE, 1, GL_RGB, GL_UNSIGNED_BYTE, s.second.d);
@@ -616,6 +617,10 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		const float W = shaped ? s_shapes[s.shape].w : 32, H = shaped ? s_shapes[s.shape].h : 32;
 		in[i] = { { X, Y, (float)s.ox, (float)s.oy }, { (float)s.w, (float)s.h, W, H }, { (float)s.u, (float)s.v, (float)s.layer, shaped ? (float)s.shape : -1.f }, { mx, my, (float)s.fx, fresh },
 			{ AX, AY, s.scale ? s.scale : 1.f, s.turn }, { (s.line & 255) / 255.f, (s.line >> 8 & 255) / 255.f, (s.line >> 16 & 255) / 255.f, (s.line >> 24) / 255.f } };
+        if (era4_loaded()) {
+            auto it = s_pics.find(pic_key(s.u,s.v,s.layer));
+			if (it != s_pics.end()) era4_uv(it->second.tile,in[i].detail);
+		}
 		if ((s.fx & FX_GLOW || (s.fx & FX_LAMP && night > .1f)) && s.emit > 6 && shaped && h.lights > 0) {
 			const float amp = std::min(sqrtf(s.emit) / 14.f, 1.5f) * (.88f + .08f * sinf(time * 11 + i) + .04f * sinf(time * 23 + i * 3)) * (fight && !(s.fx & FX_SOFT) ? .55f : 1.f);
 			V3 c = { (s.glow & 255) / 255.f, (s.glow >> 8 & 255) / 255.f, (s.glow >> 16 & 255) / 255.f };

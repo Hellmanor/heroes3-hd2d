@@ -3,6 +3,7 @@
 // what stands on it from the front and above: the point X, Y at the height Z is drawn at X, Y - Z.
 #pragma once
 #include "h3hd.h"
+#include "era_hd.h"
 #include <algorithm>
 #include <memory>
 
@@ -44,7 +45,7 @@ inline float shape_at(const Shape& s, float u, float v, int back) // = the textu
 	return (q(0, 0) * (1 - f) + q(1, 0) * f) * (1 - g) + (q(0, 1) * (1 - f) + q(1, 1) * f) * g;
 }
 inline uint32_t pic_key(int u, int v, int layer) { return (uint32_t)u | (uint32_t)v << 13 | (uint32_t)layer << 26; } // one picture in the atlas
-struct SprUpload { uint16_t u, v, w, h; uint8_t layer; std::vector<uint32_t> px; };
+struct SprUpload { uint16_t u, v, w, h; uint8_t layer; std::vector<uint32_t> px; EraTile tile; };
 
 enum { LIQ_NONE = 255, LIQ_WATER = 64, LIQ_LAVA = 96, LIQ_MUD = 128, LIQ_ICE = 160 }; // alpha of the ground's pixels; 0: nothing there
 enum { T_DIRT, T_SAND, T_GRASS, T_SNOW, T_SWAMP, T_ROUGH, T_CAVE, T_LAVA, T_WATER, T_ROCK, T_HIGH, T_WASTE };
@@ -92,7 +93,7 @@ constexpr int TOWN_W = 800, TOWN_H = 374, TOWN_X0 = 240, TOWN_Y0 = 40, TOWN_MW =
 struct TownGlow { float x, y, n; uint32_t col; bool lamp; };
 struct TownLamp { uint8_t id, len, who, n; int16_t x, y; }; // a row of a window's pixels, in its building's picture (255: the painting); n: which window
 struct TownLand { std::vector<TownLamp> lamps; std::vector<TownGlow> glow; std::vector<uint32_t> paint, sky, paint2; std::vector<uint16_t> deep, deep2; std::vector<uint8_t> flow; float up[3], low[3], ground[3]; }; // ABGR; depth (log2 / 5), sky, water, lamps; 2: what's behind the edges; colours: overhead, at the horizon, of the ground
-struct TownPic { std::vector<uint32_t> px; std::vector<TownGlow> glow; }; // premultiplied ABGR, from the top; what shines on it: how many pixels, by itself or a lamp when it's dark
+struct TownPic { EraTile tile; std::vector<uint32_t> px; std::vector<TownGlow> glow; }; // premultiplied ABGR, from the top; what shines on it: how many pixels, by itself or a lamp when it's dark
 struct TownPart { int id, x, y, w, h, soft; bool over, burns; double since; std::shared_ptr<const TownPic> pic; std::shared_ptr<const std::vector<uint16_t>> deep; }; // soft: 1 some of it is smoke, 2 all see-through; burns: what's bright on it shines; since: just built (0: long ago); deep: depth, lamps, how thick, 0
 struct Town { uint32_t id = 0, set = 0; int type = 0; std::shared_ptr<const TownLand> land; std::vector<TownPart> parts; }; // set: another one when buildings came or went
 struct TownView { float s, row, sin, cos, eye; }; // window pixels per painting pixel; the painting's row at the window's middle, its camera's pitch and height
@@ -128,7 +129,7 @@ constexpr int ATLAS = 4096, ATLAS_LAYERS = 3, MAX_SHAPES = 2048;
 
 // record.cpp
 struct Img { uint16_t u = 0, v = 0, w = 0, h = 0; int16_t ox = 0, oy = 0; uint8_t layer = 0; float ex = 0, ey = 0, emit = 0; uint32_t glow = 0; }; // in the atlas; ox .. glow: as in Spr
-Img atlas_add(const uint32_t* px, int w, int h); // premultiplied ABGR, from the top
+Img atlas_add(const uint32_t* px, int w, int h, EraTile tile); // premultiplied ABGR, from the top
 int shape_add(const Shape& s);             // its number, for shape_live
 inline int shape_slot(int n) { return n % 2048; }
 bool shape_live(int n);
