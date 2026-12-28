@@ -1,7 +1,8 @@
-// The settings menu (Ctrl+O): Dear ImGui over the finished picture, made from the table OPTS. The game's thread feeds it
+﻿// The settings menu (Ctrl+O): Dear ImGui over the finished picture, made from the table OPTS. The game's thread feeds it
 // the window's messages, the renderer's draws it: one lock around both.
 #include "gfx.h"
 #include "rt.h"
+#include "polish.h"
 #include "imgui.h"
 #include "imgui_impl_opengl3.h"
 #include <algorithm>
@@ -213,8 +214,8 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 	ImGui::SetNextWindowPos(ImVec2(w * .5f, h * .5f), ImGuiCond_Appearing, ImVec2(.5f, .5f));
 	bool open = true;
 	if (ImGui::Begin("Heroes3D", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize)) {
-		ImGui::TextDisabled("%.0f fps   Ctrl+O or Esc closes   Ctrl+Shift+O: HD on/off   Ctrl+Shift+F: fog of war   F4: full screen", fps);
-		ImGui::TextDisabled("%s", rt_status());
+		ImGui::TextDisabled(g_polish ? pl::instructions : "%.0f fps   Ctrl+O or Esc closes   Ctrl+Shift+O: HD on/off   Ctrl+Shift+F: fog of war   F4: full screen", fps);
+		ImGui::TextDisabled("%s", g_polish ? pl::status(rt_status()) : rt_status());
 		static Config previous;
         static bool undo = false;
         const char* names[] = {"Classic", "Classic HD", "Remastered", "Cinematic", "Ultra"};
@@ -237,21 +238,21 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
             }
         }
 		if (const int which = rt_offer()) {
-			if (ImGui::Button(which == 1 ? "Get NVIDIA DLSS (56 MB)" : "Get AMD FSR (55 MB)")) rt_get(which);
+			if (ImGui::Button(which == 1 ? (g_polish ? u8"Pobierz NVIDIA DLSS (56 MB)" : "Get NVIDIA DLSS (56 MB)") : (g_polish ? u8"Pobierz AMD FSR (55 MB)" : "Get AMD FSR (55 MB)"))) rt_get(which);
 			ImGui::SameLine();
-			ImGui::TextDisabled(which == 1 ? "Sharper and faster. Once, from NVIDIA's GitHub page, under NVIDIA's licence" : "Faster. Once, from AMD's GitHub page, under AMD's licence");
+			ImGui::TextDisabled(which == 1 ? (g_polish ? u8"Ostrzejszy obraz i większa wydajność. Pobieranie z GitHub na licencji NVIDIA." : "Sharper and faster. Once, from NVIDIA's GitHub page, under NVIDIA's licence") : (g_polish ? u8"Większa wydajność. Pobieranie z GitHub na licencji AMD." : "Faster. Once, from AMD's GitHub page, under AMD's licence"));
 		}
 		auto add_dlss5 = [] {
 			if (!rt_no_dlss5()) return;
-			if (ImGui::Button("Add DLSS 5 file...")) rt_get(3);
+			if (ImGui::Button((g_polish ? u8"Dodaj plik DLSS 5..." : "Add DLSS 5 file..."))) rt_get(3);
 			ImGui::SameLine();
-			ImGui::TextDisabled("Your own nvngx_dlssnr.dll: NVIDIA offers no download");
+			ImGui::TextDisabled((g_polish ? u8"Wskaż własny plik nvngx_dlssnr.dll. NVIDIA nie udostępnia go do pobrania." : "Your own nvngx_dlssnr.dll: NVIDIA offers no download"));
 		};
 		ImGui::PushItemWidth(320 * s_ui);
 		if (ImGui::BeginTabBar("tabs")) {
 			bool tab = false;
 			for (int i = 0; i < N_OPTS; i++) {
-				const Opt& o = OPTS[i];
+				const Opt o = g_polish ? pl::translate(OPTS[i]) : OPTS[i];
 				if (!o.key) {
 					if (tab) ImGui::EndTabItem();
 					tab = ImGui::BeginTabItem(o.label);
@@ -276,13 +277,13 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 		}
 		ImGui::PopItemWidth();
 		ImGui::Separator();
-		if (ImGui::Button("Defaults")) {
+		if (ImGui::Button(g_polish ? pl::defaults : "Defaults")) {
 			cfg = Config();
 		}
 		ImGui::SameLine();
-		if (ImGui::Button("Close")) open = false;
+		if (ImGui::Button(g_polish ? pl::close : "Close")) open = false;
 		ImGui::SameLine();
-		ImGui::TextDisabled("Saved when closed");
+		ImGui::TextDisabled("%s", g_polish ? pl::save : "Saved when closed");
 	}
 	ImGui::End();
 	if (cfg.window_mode != oldMode) request_window_mode();

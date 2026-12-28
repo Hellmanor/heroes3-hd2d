@@ -85,6 +85,14 @@ static bool s_launcher_full;
 static int s_borderless = 2;
 constexpr UINT fullCommand = 0x9c49, borderCommand = 0xd320, workCommand = 0xd321;
 
+static void menu_label(HMENU menu, UINT id, const wchar_t* caption)
+{
+	MENUITEMINFOW info = { sizeof info };
+	info.fMask = MIIM_STRING;
+	info.dwTypeData = const_cast<wchar_t*>(caption);
+	SetMenuItemInfoW(menu, id, FALSE, &info);
+}
+
 // HD Mod rebuilds the menu when leaving fullscreen. Find View by its command,
 // so the position and system code page of the localised label do not matter.
 static void display_menu(HWND window)
@@ -94,11 +102,14 @@ static void display_menu(HWND window)
 	for (int i = 0; i < GetMenuItemCount(bar); ++i) {
 		HMENU view = GetSubMenu(bar, i);
 		if (!view) continue;
+		if (g_polish && GetMenuState(view, 40140, MF_BYCOMMAND) != (UINT)-1)
+			menu_label(view, 40140, L"&Wyj\u015bcie");
 		if (GetMenuState(view, fullCommand, MF_BYCOMMAND) == (UINT)-1) continue;
+		if (g_polish) menu_label(view, fullCommand, L"Pe\u0142ny ekran\tF4");
 		if (GetMenuState(view, borderCommand, MF_BYCOMMAND) == (UINT)-1)
-			AppendMenuW(view, MF_STRING, borderCommand, L"Borderless window");
+			AppendMenuW(view, MF_STRING, borderCommand, g_polish ? L"Okno bez ramek" : L"Borderless window");
 		if (GetMenuState(view, workCommand, MF_BYCOMMAND) == (UINT)-1)
-			AppendMenuW(view, MF_STRING, workCommand, L"Borderless window with taskbar");
+			AppendMenuW(view, MF_STRING, workCommand, g_polish ? L"Okno bez ramek z paskiem zada\u0144" : L"Borderless window with taskbar");
 	}
 }
 void request_window_mode() // Reconfigure only on the owning thread, outside the menu lock.

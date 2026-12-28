@@ -59,6 +59,8 @@ void config_load();
 void config_save();
 bool config_set(const char* key, float v);
 
+extern bool g_polish;
+
 // Only change visual settings. Keep the camera, window, packs and hardware choices.
 inline void graphicsPreset(Config& c, int level) {
     if (level < 0 || level > 4) return;
