@@ -206,6 +206,27 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 	if (ImGui::Begin("Heroes3D", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize)) {
 		ImGui::TextDisabled("%.0f fps   Ctrl+O or Esc closes   Ctrl+Shift+O: HD on/off   Ctrl+Shift+F: fog of war   F4: full screen", fps);
 		ImGui::TextDisabled("%s", rt_status());
+		static Config previous;
+        static bool undo = false;
+        const char* names[] = {"Classic", "Classic HD", "Remastered", "Cinematic", "Ultra"};
+        ImGui::SetNextItemWidth(220*s_ui);
+        if (ImGui::BeginCombo("##profiles", "Choose graphics preset")) {
+            for (int i=0;i<5;i++) if (ImGui::Selectable(names[i])) {
+                previous = cfg;
+                undo = true;
+                graphicsPreset(cfg,i);
+            }
+            ImGui::EndCombo();
+        }
+        if (undo) {
+            ImGui::SameLine();
+            if (ImGui::Button("Undo preset")) {
+                int window = cfg.window_mode;
+                cfg = previous;
+                cfg.window_mode = window;
+                undo = false;
+            }
+        }
 		if (const int which = rt_offer()) {
 			if (ImGui::Button(which == 1 ? "Get NVIDIA DLSS (56 MB)" : "Get AMD FSR (55 MB)")) rt_get(which);
 			ImGui::SameLine();
