@@ -42,34 +42,51 @@ Camera camera_for(float cx, float cy, float ground, int rw, int rh)
 }
 
 // Near the map's edge the view stops short of the game's, so that it isn't half clouds: it goes at half the game's speed
-// there, and never stands still while the game scrolls.
-static float edge(float v, float g1, float c0, float c1)
+// there, and never stands still while the game scrolls, unless all of the map is in view: then as near to mid as it can.
+static float edge(float v, float g1, float c0, float c1, float mid)
 {
-	if (c0 > c1) c0 = c1 = g1 / 2;
-	c0 = std::max(c0, 0.f), c1 = std::min(c1, g1);
+	if (c0 > c1) c0 = c1 = std::clamp(mid, c1, c0);
+	c0 = std::clamp(c0, 0.f, g1), c1 = std::clamp(c1, 0.f, g1);
 	const float e0 = c0, e1 = g1 - c1;
 	if (2 * (e0 + e1) >= g1) return c0 + (c1 - c0) * std::clamp(v / g1, 0.f, 1.f);
 	return v < 2 * e0 ? std::max(e0 + v / 2, e0) : v > g1 - 2 * e1 ? std::min(g1 - e1 - (g1 - v) / 2, g1 - e1) : v;
 }
 void camera_edges(Camera& c, int w, int h)
 {
-	const float eye = c.dist * sinf(c.pitch), back = c.dist * cosf(c.pitch), x = c.dist * tanf(c.fov / 2) * c.aspect;
-	const float n = eye / tanf(c.pitch - c.fov / 2) - back, s = back - eye / tanf(std::min(c.pitch + c.fov / 2, 3.f)); // the ground in view north and south of the middle
-	c.tx = edge(c.tx, w * 32.f, x - 160, w * 32 + 160 - x);
-	c.ty = edge(c.ty, h * 32.f, n - 420, h * 32 + 110 - s);
+	const float t = tanf(c.fov / 2), k = cosf(c.pitch), eye = c.dist * sinf(c.pitch), back = c.dist * k, x = c.dist * t * c.aspect, W = w * 32.f, H = h * 32.f;
+	const float s = back - eye / tanf(std::min(c.pitch + c.fov / 2, 3.f)); // the ground in view south of the middle
+	// The northern edge may come down to 0.7 of the way from the middle of the screen to its top, or lower at a low angle (the
+	// ground in view has no end there), but at a steep one not more than 420 px of nothing are in view
+	const float up = std::min(.7f * t, .5f * tanf(c.pitch));
+	float n = up / (sinf(c.pitch) - up * k) * c.dist;
+	if (c.pitch - c.fov / 2 > .001f) n = std::min(n, eye / tanf(c.pitch - c.fov / 2) - back - 420);
+	const float side = std::min(x - 160, x * (1 - s * k / c.dist) - 32); // (the corners at the bottom, where less is in view, too)
+	const float m = c.dist - H * k;
+	c.tx = edge(c.tx, W, side, W - side, W / 2);
+	c.ty = edge(c.ty, H, n, H + 110 - s, (sqrtf(m * m + 2 * k * H * c.dist) - m) / (2 * k)); // (its two edges as far from the middle on the screen)
 }
 
 bool camera_check() // the view follows the game's without a jump or a stop, and ends where it should
 {
 	for (float c0 : { -100.f, 200.f, 900.f, 3000.f }) for (float c1 : { 1100.f, 2500.f, 5000.f }) {
-		float last = edge(0, 4000, c0, c1);
+		float last = edge(0, 4000, c0, c1, 2000);
 		if (c0 <= c1 && fabsf(last - std::max(c0, 0.f)) > 1) return false;
 		for (int v = 1; v <= 4000; v++) {
-			const float x = edge((float)v, 4000, c0, c1);
+			const float x = edge((float)v, 4000, c0, c1, 2000);
 			if (x < last - .01f || x > last + 1.01f) return false;
 			last = x;
 		}
 		if (c0 <= c1 && fabsf(last - std::min(c1, 4000.f)) > 1) return false;
+	}
+	for (int size : { 36, 72, 144, 252 }) for (float fov : { 20.f, 40.f, 57.f, 60.f }) for (float zoom : { .6f, 1.f, 3.f }) for (float at : { .05f, .5f, .95f }) {
+		float x = 0, y = 0; // nor when its angle changes: at most 32 px in a tenth of a degree
+		for (int p = 250; p <= 800; p++) {
+			Camera c = {};
+			c.pitch = p / 572.9578f, c.fov = fov / 57.29578f, c.aspect = 1.7f, c.dist = 500 / tanf(c.fov / 2) / zoom, c.tx = c.ty = size * 32 * at;
+			camera_edges(c, size, size);
+			if (p > 250 && (fabsf(c.tx - x) > 32 || fabsf(c.ty - y) > 32)) return false;
+			x = c.tx, y = c.ty;
+		}
 	}
 	return true;
 }

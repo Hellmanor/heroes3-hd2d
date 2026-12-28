@@ -1,13 +1,13 @@
 // Settings: h3hd.ini (menu.cpp reads, writes and shows them).
 #pragma once
 struct Config {
-	int map_border = 0;
-	float map_mist = 0.f;
+	int town_light = 0; // weekly, day, evening
+	float nr_stability = 0;
 	int window_mode = 0;
 	int era_hd = 0;
 	int on = 1;               // off: the game's own picture
 	int vsync = 1;
-	int ui_text = 0;
+	int clear_text = 1;
 	float render_scale = 1;   // 3D resolution relative to the window
 	float pitch = 67, fov = 57, zoom = 1.06f; // the camera: degrees down, field of view, zoom
 	float tall = 1.09f;           // things: 1 as they are drawn
@@ -22,10 +22,12 @@ struct Config {
 	int taa = 1;
 	float sharpen = 0.27f;
 	float detail = 1.71f;      // fine structure added to the ground
-	float wave_height = 2.34f, foam = 2, water_clarity = 1.93f, mirror = 1.01f;
+	float water_scale = 1, wave_height = 2.34f, foam = 2, water_clarity = 1.93f, mirror = 1.01f;
 	float relief = 1.41f;
 	float star_density = .5f, star_brightness = 1, star_twinkle = 1, star_motion = 1;
 	int fog_smoke = 1; // over what isn't explored; 0 black, 1 clouds, 2 stars
+	float map_mist = 0;
+	int map_border = 0;
 	float cloud_height = 70, cloud_light = 1, cloud_speed = 1; // over what isn't explored
 	float volcano = 1.1f, volcano_height = 1.27f, volcano_width = 0.64f, volcano_puffs = 1.11f, volcano_speed = 0.92f, volcano_wind = 1.52f, volcano_glow = 1.77f; // the clouds out of the craters
 	int battle = 1;           // battles in 3D
@@ -33,6 +35,8 @@ struct Config {
 	int creature_interp = 0;
 	float battle_pitch = 47, battle_fov = 66, battle_zoom = 0.82f, battle_tall = 1, battle_grass = 0.99f, battle_hexes = 2;
 	int town = 1;             // towns in 3D
+	float town_ui = 1;        // the town's windows and panel: 1 as the game has them, more: larger
+	float town_size = 1;      // the town's picture on the screen: 1 all of it, less: smaller, in a black frame
 	float town_sway = 1, town_follow = 1, town_dusk = .7f, town_sun = 0, town_life = 1, town_smoke = 1; // the camera's own movement, and with the mouse; evening on the last days; degrees; birds, snow, dust ..
 	int week = 1;             // the sun moves with the day of the week
 	int rt = 1, rt_shadows = 1, rt_ao = 1, rt_rays = 2;

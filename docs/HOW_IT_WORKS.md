@@ -58,11 +58,12 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Picture | `window_mode` | 0 | 0 follow HD Mod, 1 windowed, 2 borderless, 3 borderless with taskbar | Display mode. F4 switches between it and the window |
 | Picture | `era_hd` | 0 | 0 or 1 | ERA HD graphics. Artwork from `era_hd.pack`, made with `tools/import_era_hd.py`; needs a restart |
 | Picture | `vsync` | 1 | 0 or 1 | V-sync |
-| Picture | `ui_text` | 0 | 0 or 1 | Clearer text. Sharper interface, larger numbers on the stacks |
+| Picture | `clear_text` | 1 | 0 or 1 | Clearer text. Smoother interface where it is enlarged, larger numbers on the stacks |
 | Picture | `render_scale` | 1 | 0.5 to 2 | 3D resolution. Relative to the window |
 | Picture | `dlss` | 1 | 0 off, 1 native, 2 quality, 3 balanced, 4 performance, 5 ultra performance | Upscaling. NVIDIA DLSS (RTX cards) or AMD FSR; the button above gets their files |
 | Picture | `upscaler` | 0 | 0 automatic, 1 nvidia dlss, 2 amd fsr | Upscaler. Automatic: DLSS if it can run, else FSR |
 | Picture | `dlss5` | 0 | 0 or 1 | DLSS 5 neural rendering. Unofficial; needs your own copy of NVIDIA's nvngx_dlssnr.dll |
+| Picture | `nr_stability` | 0 | 0 to 1 | Flicker reduction. With DLSS 5; 0: off |
 | Picture | `taa` | 1 | 0 or 1 | Anti-aliasing (TAA). When upscaling is off or missing |
 | Picture | `sharpen` | 0.27 | 0 to 1 | Sharpening |
 | Picture | `smooth` | 1 | 0 or 1 | Smooth motion. Heroes and scrolling between two of the game's steps |
@@ -79,9 +80,12 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Battles | `battle_hexes` | 2 | 0 to 2 | Hexagons. How strongly the grid and reachable hexes shine |
 | Battles | `battle_grass` | 0.99 | 0 to 2 | Grass |
 | Towns | `town` | 1 | 0 or 1 | Towns in 3D. Off: the game's own picture. Towns that a mod paints stay as the mod shows them |
+| Towns | `town_size` | 1 | 0.4 to 1 | Town size. Less than 1: the whole town screen smaller, in the middle |
+| Towns | `town_ui` | 1 | 1 to 2.5 | Window and panel size. The building windows and the army panel in a town |
 | Towns | `town_sway` | 1 | 0 to 2 | Slow camera movement. 0: the camera stands still |
 | Towns | `town_follow` | 1 | 0 to 2 | Camera follows the mouse. 0: it doesn't |
 | Towns | `town_dusk` | 0.7 | 0 to 1 | Evening. How dark the last two days of the week get, with lit windows; 0: always day |
+| Towns | `town_light` | 0 | 0 weekly cycle, 1 day, 2 evening | Town lighting |
 | Towns | `town_sun` | 0 | -180 to 180 | Sun direction. Turned from where each town's painter had it, degrees |
 | Towns | `town_life` | 1 | 0 to 2 | Birds, snow, embers |
 | Towns | `town_smoke` | 1 | 0 to 2 | Smoke and mist |
@@ -116,6 +120,7 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Light and shadow | `relief` | 1.41 | 0 to 2 | Sprite relief |
 | Ground and water | `detail` | 1.71 | 0 to 2 | Ground detail |
 | Ground and water | `wave_height` | 2.34 | 0 to 2.5 | Waves |
+| Ground and water | `water_scale` | 1 | 0.4 to 4 | Water scale. Larger: broader waves and a pattern that repeats less often |
 | Ground and water | `foam` | 2 | 0 to 2 | Foam |
 | Ground and water | `water_clarity` | 1.93 | 0.2 to 3 | Water clarity |
 | Ground and water | `mirror` | 1.01 | 0 to 2 | Things in the water. How clearly the water shows what stands at it and floats on it |

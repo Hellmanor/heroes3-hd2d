@@ -19,7 +19,7 @@
 #include <stdint.h>
 
 #define H3RT_MAGIC 0x54525343u // "H3RT"
-#define H3RT_VERSION 4
+#define H3RT_VERSION 5
 #define H3RT_SLOTS 4
 #define H3RT_MAX_TRIS 262144
 #define H3RT_MAX_PICS 8192 // different sprites in a frame
@@ -71,6 +71,7 @@ typedef struct {
 	float render[2];    // render size (px), for the motion vectors
 	float sun[4];       // view-space direction toward the sun, w strength
 	float sun_color[4]; // rgb, w angular radius (radians)
+	float rays[4];      // toward the sun from the point p, for shadows: xyz + w p (not normalized)
 	uint32_t effects;   // bits: 1 sun shadows, 2 AO, 4 GI, 8 reflections
 	float ao_radius;    // game units
 	float gi_reach;     // game units

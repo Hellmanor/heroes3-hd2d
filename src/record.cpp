@@ -184,6 +184,28 @@ static bool glowing(const Type& t) // fires, portals, wells, lava, and the creat
 	return false;
 }
 static bool lamps(int type) { return type == 98 || type == 17 || type == 20 || type == 53 || type == 95 || type == 87 || type == 88 || type == 89 || type == 90 || type == 100 || type == 47; } // someone lives there: lit windows after dark
+// Low ground-level props/decals that some map templates leave with flat == 0; force them flat so they never clip in front of heroes.
+static bool is_ground_decal(const Type& t)
+{
+	if (t.visit[0] || t.visit[1]) return false;
+	switch (t.type) {
+	case 118: case 169: // crater
+	case 121: case 172: // frozen lake
+	case 124: case 175: // hole
+	case 132: case 183: // moss
+	case 149: case 193: // sand pit
+	case 154: case 198: // tar pit
+		return true;
+	}
+	return false;
+}
+// HoMM3 8x6 footprint mask bit at offset (dx, dy) from bottom-right anchor (o.x, o.y)
+static bool mask_bit(const uint32_t m[2], int dx, int dy)
+{
+	if (dx < 0 || dx >= 8 || dy < 0 || dy >= 6) return false;
+	const int bit = 47 - dy * 8 - dx;
+	return (m[bit >> 5] >> (bit & 31) & 1) != 0;
+}
 static uint32_t foamed(uint32_t c)
 {
 	const int r = c & 255, g = c >> 8 & 255, b = c >> 16 & 255;
@@ -373,8 +395,9 @@ int shape_add(const Shape& s)
 bool shape_live(int n) { return n >= s_shape_n - MAX_SHAPES + 64; } // (the oldest make room)
 static int shape_for(const Def* d, int g, const Type* t) // t null: a hero or boat, on the middle tile of its lowest row
 {
+	const bool flat = t && (t->flat || is_ground_decal(*t));
 	uint64_t k = name_key(d) * 31 + g;
-	if (t) k ^= ((uint64_t)t->pass[0] << 7 ^ (uint64_t)t->pass[1] << 29) * 0x9e3779b97f4a7c15ull ^ t->flat;
+	if (t) k ^= ((uint64_t)t->pass[0] << 7 ^ (uint64_t)t->pass[1] << 29) * 0x9e3779b97f4a7c15ull ^ (uint64_t)flat;
 	if (auto it = s_shapes.find(k); it != s_shapes.end() && shape_live(it->second)) return shape_slot(it->second);
 	int lo[8], hi[8];
 	const int tw = std::clamp(d->w / 32, 1, 8), th = std::clamp(d->h / 32, 1, 6);
@@ -396,7 +419,7 @@ static int shape_for(const Def* d, int g, const Type* t) // t null: a hero or bo
 				if (px[(size_t)y * q->w + x] > 7) if (const int X = q->x + x, Y = q->y + y; X >= 0 && Y >= 0 && X < d->w && Y < d->h) all[(size_t)Y * d->w + X] = 1;
 	}
 	Shape s;
-	make_shape(s, d->w, d->h, t && t->flat, lo, hi, [&](int x, int u) { return all[(size_t)(d->h - 1 - u) * d->w + x] != 0; });
+	make_shape(s, d->w, d->h, flat, lo, hi, [&](int x, int u) { return all[(size_t)(d->h - 1 - u) * d->w + x] != 0; });
 	return shape_slot(s_shapes[k] = shape_add(s));
 }
 uint32_t scene_no() { static uint32_t no; return ++no; }
@@ -461,6 +484,27 @@ static bool can_ask()
 	return ok;
 }
 
+// A plugin with more kinds of ground keeps their sprites elsewhere, or under other names (ERA: JS - New Terrains). So the game's own
+// painter paints that tile (0x412860, by whoever calls it now), and we take the sprite where it would draw it (0x47b870)
+typedef void(__thiscall* tile_t)(const Def*, int, int, int, int, int, void*, int, int, int, int, int, int, int);
+static tile_t o_tile;
+static const Def* s_tile;
+static int s_tile_no = -1;
+static void __fastcall h_tile(const Def* d, int, int f, int sx, int sy, int w, int h, void* buf, int x, int y, int W, int H, int pitch, int mirror, int flip)
+{
+	if (s_tile_no != -2) { o_tile(d, f, sx, sy, w, h, buf, x, y, W, H, pitch, mirror, flip); return; }
+	s_tile = d, s_tile_no = f;
+}
+static const Def* ask_tile(const char* adv, int x, int y, int z, int& f)
+{
+	static const bool ok = at<uint8_t>(0x40f404) == 0xe8 && at<uint32_t>(0x40f3fb) == 0x03575051 && (o_tile = (tile_t)hook_over(0x47b870, h_tile));
+	if (!ok) { LOGONCE("the ground can't be asked for"); return nullptr; }
+	s_tile = nullptr, s_tile_no = -2;
+	((void(__thiscall*)(const char*, int, int, int, int, int))(0x40f409 + at<int>(0x40f405)))(adv, x, y, z, 5, 5);
+	f = s_tile_no, s_tile_no = -1;
+	return s_tile;
+}
+
 static void check_map(const char* adv)
 {
 	const char* m = *(char**)(adv + 0x5c);
@@ -477,12 +521,12 @@ static void check_map(const char* adv)
 	d->cell.resize((size_t)size * size * levels * 4);
 	// kind: 0 land, 1..4 rivers, 5.. roads
 	std::unordered_map<uint32_t, uint16_t> have;
-	auto tile = [&](int kind, int sub, int spr, int mirror) -> uint16_t {
+	auto tile = [&](int kind, int sub, int spr, int mirror, int i) -> uint16_t {
 		const uint32_t key = kind << 16 | sub << 8 | spr;
 		auto it = have.find(key);
 		if (it == have.end()) {
 			const int o = kind == 0 ? s_terrain + sub * 4 : kind == 1 ? 0x88 + sub * 4 : 0x9c + sub * 4;
-			const Def* def = *(Def**)(adv + o);
+			const Def* def = kind || s_terrain ? *(Def**)(adv + o) : ask_tile(adv, i % size, i / size % size, i / size / size, spr);
 			std::vector<uint8_t> px;
 			uint16_t at_ = 0;
 			if (is_def(def) && spr >= 0 && spr < frames(def) && decode(def->group[0]->f[spr], px)) {
@@ -511,9 +555,9 @@ static void check_map(const char* adv)
 	};
 	for (int i = 0, n = size * size * levels; i < n; i++) {
 		uint16_t* c = &d->cell[(size_t)i * 4];
-		c[0] = tile(0, t[i].land, t[i].lspr, t[i].mirror);
-		c[1] = t[i].river > 0 ? tile(1, t[i].river, t[i].rspr, t[i].mirror >> 2) : 0;
-		c[2] = t[i].road > 0 ? tile(2, t[i].road, t[i].dspr, t[i].mirror >> 4) : 0;
+		c[0] = tile(0, t[i].land, t[i].lspr, t[i].mirror, i);
+		c[1] = t[i].river > 0 ? tile(1, t[i].river, t[i].rspr, t[i].mirror >> 2, i) : 0;
+		c[2] = t[i].road > 0 ? tile(2, t[i].road, t[i].dspr, t[i].mirror >> 4, i) : 0;
 		c[3] = t[i].land;
 	}
 	const double t0 = now();
@@ -563,6 +607,7 @@ static void painted_order(std::vector<Key>& o, std::vector<uint32_t>& over) // o
 	o.swap(out);
 }
 
+static int s_stride; // the walking hero's picture
 static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 {
 	auto w = std::make_shared<World>();
@@ -613,6 +658,8 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 		list.push_back(s), order.push_back(k);
 	};
 	// a hero, and what it sits on; its feet: the tile's lower edge. (x, y: map pixels of the tile)
+	struct HeroOrder { int x, y; uint32_t from, to; };
+	std::vector<HeroOrder> placed_heroes;
 	auto hero = [&](int id, float x, float y, int face, int walk, bool active) {
 		const char* h = heroes + id * 0x492;
 		const int owner = *(uint8_t*)(h + 0x22), cls = *(int*)(h + 0x30);
@@ -620,7 +667,8 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 		static const uint8_t GROUP[8] = { 0, 1, 2, 3, 4, 3, 2, 1 };
 		const bool mirror = face > 4;
 		const int g = GROUP[face & 7] + (walk >= 0 ? 5 : 0), f = walk >= 0 ? walk : 0;
-		const Key k = { 0, (int)floorf(y / 32), 2, (int)floorf(x / 32), 0 };
+		const int hx = (int)lroundf(x / 32.f), hy = (int)lroundf(y / 32.f);
+		const Key k = { 0, hy, 2, hx, 0 };
 		const int fxs = FX_HERO | (active ? FX_ACTIVE : 0);
 		const uint32_t uid = 0x10000 + id * 4;
 		const size_t from = list.size();
@@ -632,7 +680,8 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 			const int kind = q < e ? q[0x1a] : 0;
 			if (s_foam && walk >= 0) put(*(Def**)(adv + s_foam + kind * 4), g, counter + f, -2, nullptr, x - 32, y + 32, fxs | FX_FLAT, 8, uid + 2, { 0, k.y, 1, k.x, 0 }, s_boats ? *(Def**)(adv + s_boats + kind * 4) : nullptr);
 			if (s_boatflags) put(*(Def**)(adv + s_boatflags + (kind * 8 + owner) * 4), g, counter + f, owner, nullptr, x - 32, y + 32, fxs, 8, uid + 1, k, s_boats ? *(Def**)(adv + s_boats + kind * 4) : nullptr);
-			if (s_boats) put(*(Def**)(adv + s_boats + kind * 4), g, f, owner, nullptr, x - 32, y + 32, fxs, 8, uid, k);
+			const Def* ship = s_boats ? *(Def**)(adv + s_boats + kind * 4) : nullptr;
+			if (s_boats) put(ship, g, is_def(ship) && frames(ship, g) > 34 && walk >= 0 ? 10 + f % 25 : f, owner, nullptr, x - 32, y + 32, fxs, 8, uid, k);
 		} else {
 			const int sex = *(int*)(at<char*>(0x67dce8) + id * 0x5c) & 1;
 			const Def* body = s_heroes ? *(Def**)(adv + s_heroes + (cls * 2 + sex) * 4) : can_ask() ? ask_body(adv, h) : nullptr;
@@ -640,6 +689,7 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 			put(body, g, f, owner, nullptr, x - 32, y + 32, fxs, 0x22, uid, k);
 		}
 		if (mirror) for (size_t i = from; i < list.size(); i++) list[i].fx |= 128;
+		if (list.size() > from) placed_heroes.push_back({ hx, hy, (uint32_t)from, (uint32_t)list.size() });
 	};
 	static std::vector<uint32_t> seen, slot, over; // over: this one, and what the game paints over it (<< 16)
 	seen.resize(nobj), slot.resize(nobj), over.clear();
@@ -668,7 +718,8 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 				const int n = std::max(frames(d), 1);
 				const int f = i == *(uint32_t*)(adv + 0x218) ? *(int*)(adv + 0x220) + *(int*)(adv + 0x21c) * 2 : (int)((o.anim + counter) % n);
 				const size_t from = list.size();
-				put(d, 0, f, flag, &ty, (o.x + 1 - ty.w) * 32.f, (o.y + 1) * 32.f, (ty.flat ? FX_FLAT : 0) | (glowing(ty) ? FX_GLOW : 0) | (lamps(ty.type) ? FX_LAMP : 0), ty.type, 0x20000 + i, { ty.flat != 0, o.y, ty.visit[0] || ty.visit[1] ? 1 : 0, o.x, 0 });
+				const bool flat = ty.flat != 0 || is_ground_decal(ty);
+				put(d, 0, f, flag, &ty, (o.x + 1 - ty.w) * 32.f, (o.y + 1) * 32.f, (flat ? FX_FLAT : 0) | (glowing(ty) ? FX_GLOW : 0) | (lamps(ty.type) ? FX_LAMP : 0), ty.type, 0x20000 + i, { flat ? 1 : 0, o.y, ty.visit[0] || ty.visit[1] ? 1 : 0, o.x, 0 });
 				if (list.size() > from) slot[i] = (uint32_t)from;
 				after();
 			}
@@ -687,7 +738,33 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 		w->hero = true;
 		w->hx = *(short*)(heroes + id * 0x492) * 32.f - fx, w->hy = *(short*)(heroes + id * 0x492 + 2) * 32.f - fy;
 		const int g = *(int*)(adv + 0x1fc);
-		hero(id, w->hx, w->hy, *(uint8_t*)(heroes + id * 0x492 + 0x47), g >= 5 ? *(int*)(adv + 0x200) : -1, true);
+		hero(id, w->hx, w->hy, *(uint8_t*)(heroes + id * 0x492 + 0x47), g >= 5 ? s_stride : -1, true);
+	}
+	// Include heroes in the topological sort so walkable/visitable ground objects on the hero's tile
+	// always draw behind the hero, while foreground trees/mountains standing south of the hero still occlude them.
+	for (const HeroOrder& ho : placed_heroes) {
+		if (ho.x < x0 || ho.x >= x1 || ho.y < y0 || ho.y >= y1) continue;
+		const Tile& t = tiles[(size_t)ho.y * map.w + ho.x];
+		for (const uint16_t* q = t.a; q && q < t.b; q += 2) {
+			const uint32_t i = *q;
+			if (i >= nobj || seen[i] != no) continue;
+			const uint32_t n = slot[i];
+			if (n == ~0u || n >= 0x10000 || order[n].flat) continue;
+			const Obj& o = objs[i];
+			const Type& ty = types[o.type];
+			const int dx = (int)o.x - ho.x, dy = (int)o.y - ho.y;
+			const bool visit_here = mask_bit(ty.visit, dx, dy);
+			const bool pass_here = mask_bit(ty.pass, dx, dy);
+			bool stands_south = false;
+			const int tw = std::clamp((int)ty.w, 1, 8);
+			for (int r = 0; r < dy && r < 6 && !stands_south; r++)
+				for (int c = 0; c < tw; c++)
+					if (!mask_bit(ty.pass, c, r) || mask_bit(ty.visit, c, r)) { stands_south = true; break; }
+			if (!visit_here && !(pass_here && !stands_south)) continue;
+			if (order[n].y > ho.y) order[n].y = ho.y;
+			for (uint32_t hs = ho.from; hs < ho.to && hs < 0x10000; hs++)
+				if (!order[hs].flat && hs != n) over.push_back(n | hs << 16);
+		}
 	}
 	painted_order(order, over);
 	w->spr.reserve(list.size() + 64);
@@ -820,6 +897,20 @@ static std::shared_ptr<const Tags> tags(char* adv, int X, int Y, const World& w)
 	if (g_test) logf("%d labels, %d pictures, %.1f ms", (int)out->at.size(), (int)out->pic.size(), (now() - t0) * 1000);
 	return last = out->at.empty() ? nullptr : out;
 }
+// The walking hero's next picture, and the hooves on another ground. The game counts them in the painter that ours replaces (at +0x200),
+// and HD Mod and ERA's plugin count back there for their steps in between: so by the clock, and that number stays theirs.
+static void stride(const char* adv)
+{
+	static double last;
+	const double t = now();
+	if (!adv[0x390]) s_stride = 0;
+	if (!adv[0x390] || t - last < .036) return;
+	last = t;
+	int &sound = at<int>(0x696930), &next = at<int>(0x696934);
+	if (++s_stride & 7 || !next) return;
+	((void(__thiscall*)(void*, int))0x59a180)(at<void*>(0x699414), sound);
+	sound = ((int(__thiscall*)(void*, int))0x59a510)(at<void*>(0x699414), next), next = 0;
+}
 static void __fastcall h_draw(char* adv, int, int X, int Y, int Z, int forced, int panel)
 {
 	static bool ours; // drew the last one: the original only repaints what it thinks has changed, so all of it then
@@ -840,6 +931,8 @@ static void __fastcall h_draw(char* adv, int, int X, int Y, int Z, int forced, i
 	if (*(int*)(PLAYER + 4) == -1) adv[0x1ec] = 0;
 	const double t0 = now();
 	check_map(adv);
+	X += g_view_shift.x, Y += g_view_shift.y;
+	stride(adv);
 	auto w = gather(adv, X, Y, Z);
 	w->tags = tags(adv, X, Y, *w);
 	const char* s = SCREEN;
@@ -860,8 +953,47 @@ static void __fastcall h_draw(char* adv, int, int X, int Y, int Z, int forced, i
 }
 
 void scene_publish(std::shared_ptr<World> w) { std::lock_guard<std::mutex> l(s_mx); s_world = std::move(w); }
+// A town popup may be blitted before it joins the dialog stack. Coalesce
+// blits during opening and composite the latest on the next message turn.
+// A tavern animation can produce several blits before the hero card arrives.
+static struct {
+	bool armed, pending, replay;
+	DWORD started;
+	int w, h;
+	std::vector<uint32_t> pixels;
+} tooltip;
+void town_tooltip_message(UINT msg)
+{
+	if (msg == WM_RBUTTONDOWN) {
+		tooltip.armed = g_town_shown;
+		tooltip.started = GetTickCount();
+	} else if (msg == WM_APP + 432) {
+		if (!tooltip.pending) return;
+		tooltip.pending = false;
+		if (g_town_shown && town_on() && !battle_on()) {
+			tooltip.replay = true;
+			record_picture(tooltip.pixels.data(), tooltip.w, tooltip.h, tooltip.w * 4);
+			tooltip.replay = false;
+		}
+	} else tooltip.armed = tooltip.pending = false;
+}
 void record_picture(const uint32_t* px, int w, int h, int pitch)
 {
+	if (tooltip.armed && !tooltip.replay) {
+		if (GetTickCount() - tooltip.started < 300 && town_on() && !battle_on()) {
+			tooltip.pixels.resize(size_t(w) * h);
+			for (int y = 0; y < h; ++y)
+				memcpy(tooltip.pixels.data() + size_t(y) * w, (const char*)px + y * pitch, w * 4);
+			tooltip.w = w;
+			tooltip.h = h;
+			if (tooltip.pending) return;
+			if (PostMessageA(g_hwnd, WM_APP + 432, 0, 0)) {
+				tooltip.pending = true;
+				return;
+			}
+		}
+		tooltip.armed = tooltip.pending = false;
+	}
 	bool map = false;
 	static std::shared_ptr<World> before; // the battle
 	if (!town_on()) town_left();

@@ -57,15 +57,16 @@ a battlefield, the siege castles, the water, the smoke and the weather. No art w
 
 The biggest ones since the first release:
 
+- Everything is much sharper on screens where Windows' display scaling is above 100 %, as on most 4K monitors.
+- Shadows fall the same way everywhere on the map and in battles.
+- The camera no longer jumps when you tilt or zoom it, and heroes walk again instead of gliding.
 - The smoke over unexplored land runs much faster, above all on older graphics cards, and stays puffy however long you play.
 - _Heroes III Complete_ works too, without Horn of the Abyss.
 - _Wake of Gods_ has its own version in ERA's Mod Browser.
 - DLSS and AMD FSR come with one click in the settings.
 - Volcanoes send up thick, drifting smoke.
 - All twelve towns are closer to their paintings, and their windows glow in the evening.
-- Heroes stay on the path while they walk, and mountains and huts stand firmly on the ground.
-- New options: a starry sky over the unexplored, clearer text, smoother creatures in battles.
-- **F4** gives you full screen at any resolution.
+- New options: a starry sky over the unexplored, smoother creatures in battles, the scale of the water, the size of the town screen for 4K.
 - No more crashes on Intel graphics, at the end of battles, and in towns on Linux.
 
 ## Credits

@@ -11,6 +11,7 @@
 #include <cmath>
 #include <thread>
 #include <unordered_map>
+#include <map>
 
 struct V3 { float x, y, z; };
 static V3 operator+(V3 a, V3 b) { return { a.x + b.x, a.y + b.y, a.z + b.z }; }
@@ -29,9 +30,11 @@ static GLuint t_hgt[2], t_shore[2], t_cell, t_tiles, t_paint, t_hexes, t_fog, t_
 static uint32_t s_map;
 static int s_mapw, s_maph, s_level = -1;
 static struct { GLuint fbo, tex[2]; int w, h, x, y; uint32_t key; } s_comp; // the game's tiles in sight put together
-static Target t_scene, t_mirror, t_shadow, t_ao, t_ao2, t_fogs, t_smoke, t_hdr, t_shaft, t_ldr, t_hist[2], t_out, t_guide, t_fx, t_dlss, t_focus[2], t_dofh, t_dof, t_bloom[6];
+static Target t_scene, t_mirror, t_shadow, t_ao, t_ao2, t_fogs, t_smoke, t_blur, t_hdr, t_shaft, t_ldr, t_hist[2], t_out, t_guide, t_fx, t_dlss, t_focus[2], t_dofh, t_dof, t_bloom[6];
 static int s_hist, s_focus, s_fno;
 static bool s_hist_valid, s_focus_valid, s_prev_valid, s_shadow_ok;
+static GLuint p_nr;
+static Target t_nr[2];
 static Camera s_cam;
 struct Eye { V3 e; float s, c, f, y, ys, yc; }; // position, pitch, focal length in px, yaw
 static Eye s_eye, s_prev;
@@ -153,6 +156,7 @@ void hd_init()
 	p_ao = program("ao", AO_FS), p_blur = program("blur", BLUR_FS), p_light = program("light", LIGHT_FS), p_shaft = program("shafts", SHAFT_FS);
 	p_down = program("bloom down", DOWN_FS), p_up = program("bloom up", UP_FS), p_tone = program("tone", TONE_FS), p_sharp = program("sharpen", SHARP_FS);
 	p_taa = program("taa", std::string(REPROJ) + TAA_FS), p_guide = program("guides", std::string(REPROJ) + GUIDE_FS), p_fxg = program("trace inputs", FXG_FS);
+	p_nr = program("neural stability", std::string(REPROJ) + NR_FS);
 	p_focus = program("focus", FOCUS_FS), p_dof = program("depth of field", DOF_FS), p_dofmix = program("depth of field mix", DOFMIX_FS), p_smoke = program("smoke", SMOKE_FS), p_fogs = program("fog of war", FOG_FS);
 	glCreateVertexArrays(1, &s_vao);
 	glCreateBuffers(1, &s_inst), glCreateBuffers(1, &s_inst_wet);
@@ -562,9 +566,10 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	const bool under = b.z == 1 || (fight && b.map->ground == T_CAVE);
 	const float day = h.week ? std::clamp((float)b.day, 1.f, 7.f) : 4.f;
 	s_day = s_day < 0 ? day : s_day + (day - s_day) * (1 - expf(-dt * 1.2f));
-	const float d4 = (s_day - 4) / 3; // -1 .. 1
+	const bool manual = town && !under && town->type != 11 && h.town_light != 0;
+	const float d4 = manual ? (h.town_light == 2 ? 1.f : 0.f) : (s_day - 4) / 3; // -1 .. 1
 	static const struct { float az, el, power; } SUN[12] = { { 226, 44, 1 }, { 214, 54, 1 }, { 214, 40, 1 }, { 338, 17, .75f }, { 222, 52, .8f }, { 200, 62, .40f }, { 218, 42, 1 }, { 214, 58, 1 }, { 222, 44, 1 }, { 352, 16, 1 }, { 138, 46, 1 }, { 24, 40, .8f } }; // where each town's painter had it
-	const float dusk = town && !under && town->type != 11 ? h.town_dusk * (h.week ? std::clamp((s_day - 5) / 2, 0.f, 1.f) : 0.f) : 0.f;
+	const float dusk = town && !under && town->type != 11 ? (h.town_light == 2 ? 1.f : h.town_light == 1 ? 0.f : h.town_dusk * (h.week ? std::clamp((s_day - 5) / 2, 0.f, 1.f) : 0.f)) : 0.f;
 	const auto& own = SUN[town ? town->type : 0];
 	const float az = (town ? own.az + h.town_sun + d4 * 14 : h.sun_azimuth + d4 * 26) / 57.29578f, el = (under ? 76.f : town ? std::clamp(own.el - 9 * d4 * d4, 8.f, 80.f) : std::clamp(h.sun_elevation + 6 - 16 * d4 * d4, 5.f, 89.f)) / 57.29578f;
 	const V3 sunw = { sinf(az) * cosf(el), -cosf(az) * cosf(el), sinf(el) }, sun = dir_view(sunw);
@@ -602,7 +607,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		if (s.uid) {
 			const uint32_t pic = pic_key(s.u, s.v, s.layer);
 			if (auto it = s_drawn.find(s.uid); it != s_drawn.end()) {
-				mx = px - it->second.x, my = py - it->second.y, fresh = pic != it->second.pic;
+				mx = px - it->second.x, my = py - it->second.y, fresh = fight && pic != it->second.pic;
 				if (fabsf(mx) + fabsf(my) > 80) mx = my = 0, fresh = 1;
 			}
 			drawn[s.uid] = { px, py, pic };
@@ -625,19 +630,51 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		}
 		if (s.fx & FX_ACTIVE && s.type == 0x22 && (under || night > .1f) && h.lights > 0 && !(s.uid & 1)) light({ X + 48, Y + 6, land_height(land, X + 48, Y) + 60 }, 330, V3{ 1.f, .74f, .42f } * (under ? 1.5f : 1.5f * night)); // a torch
 	}
+	// Track emissive clusters by building and local cell. A change in one flame
+	// must not reset the phases of all the lights drawn after it.
+	struct TownEmitter { struct { V3 position, color; float radius; double last; } glow; bool seen; };
+	static std::map<int, TownEmitter> emitters;
+	static uint32_t lastTown, lastSet;
+	if (!town || h.lights <= 0 || lastTown != town->id || lastSet != town->set)
+		emitters.clear();
 	if (town && h.lights > 0) { // its fires, its magic, and its windows in the evening
+		lastTown = town->id;
+		lastSet = town->set;
+		const bool initial = emitters.empty();
+		for (auto& pair : emitters) pair.second.seen = false;
+		const float blend = 1.f - expf(-dt * 7.f);
 		const TownView v = town_view(b.rw, b.rh);
 		auto shine = [&](const TownGlow& g, float x, float y, float d, bool burns, int id) {
 			if (g.lamp ? night < .05f : !burns) return;
+			if (!g.lamp) id = (id + 1) * 4096 + int(g.y / 36) * 64 + int(g.x / 36);
 			float o[3];
-			const V3 c = g.lamp ? V3{ 1.f, .66f, .30f } * (.36f * night) : V3{ (g.col & 255) / 255.f, (g.col >> 8 & 255) / 255.f, (g.col >> 16 & 255) / 255.f } * ((.5f + .7f * night) * (.90f + .07f * sinf(time * 10 + id) + .05f * sinf(time * 23 + id * 3)));
+			const V3 c = g.lamp ? V3{ 1.f, .66f, .30f } * (.36f * night) : V3{ (g.col & 255) / 255.f, (g.col >> 8 & 255) / 255.f, (g.col >> 16 & 255) / 255.f } * ((.5f + .7f * night) * (.90f + .04f * sinf(time * 6 + id % 997) + .02f * sinf(time * 11 + id % 503)));
 			town_spot(v, x, y, d * .985f, o);
 			o[1] += 9 * d;
-			light({ o[0], o[1], o[2] }, (g.lamp ? 95 : 70 + 9 * std::min(sqrtf(g.n), 16.f)) * d, c * std::min(.6f + g.n / 160, 1.7f));
+			const V3 pos = { o[0], o[1], o[2] };
+			const V3 color = c * std::min(.6f + g.n / 160, 1.7f);
+			if (g.lamp) { light(pos, 95 * d, color); return; }
+			const float radius = (70 + 9 * std::min(sqrtf(g.n), 16.f)) * d;
+			auto& emitter = emitters[id];
+			auto& prev = emitter.glow;
+			if (!prev.last) {
+				prev.position = pos;
+				prev.radius = radius;
+				if (initial) prev.color = color;
+			}
+			prev.position = prev.position + (pos - prev.position) * blend;
+			prev.radius += (radius - prev.radius) * blend;
+			prev.color = prev.color + (color - prev.color) * blend;
+			prev.last = now;
+			emitter.seen = true;
 		};
-		int id = 0;
-		for (const TownPart& p : town->parts) for (const TownGlow& g : p.pic->glow) shine(g, p.x + g.x, p.y + g.y, town_depth((*p.deep)[((size_t)g.y * p.w + (int)g.x) * 4]), p.burns, ++id);
-		for (const TownGlow& g : town->land->glow) shine(g, g.x, g.y, town_depth(*town->land, (int)g.x + TOWN_X0, (int)g.y + TOWN_Y0), false, ++id);
+		for (const TownPart& p : town->parts) for (const TownGlow& g : p.pic->glow) shine(g, p.x + g.x, p.y + g.y, town_depth((*p.deep)[((size_t)g.y * p.w + (int)g.x) * 4]), p.burns, p.id);
+		for (const TownGlow& g : town->land->glow) shine(g, g.x, g.y, town_depth(*town->land, (int)g.x + TOWN_X0, (int)g.y + TOWN_Y0), false, 0);
+		for (auto& pair : emitters) {
+			auto& prev = pair.second.glow;
+			if (!pair.second.seen) prev.color = prev.color * (1.f - blend);
+			if (dot(prev.color, prev.color) > .0001f) light(prev.position, prev.radius, prev.color);
+		}
 		for (const Plant& p : b.map->plants) if (p.kind == M_CRYSTAL) light({ p.x, p.y + 6, p.z + 40 * p.size }, 160, V3{ p.r, p.g, p.b } * (.5f + .4f * night));
 		std::vector<float> all_(s_lights.size()); // together they stay a glow, however many there are
 		for (size_t i = 0; i < s_lights.size(); i++) for (const Light& o : s_lights) { const V3 d = o.p - s_lights[i].p; const float x = dot(d, d) / (o.r * o.r); if (x < 1) all_[i] += std::max({ o.c.x, o.c.y, o.c.z }) * (1 - x) * (1 - x) / (1 + 3 * x); }
@@ -676,33 +713,40 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	const float gx0 = b.wx * 32.f, gy0 = b.wy * 32.f, step = 8;
 	const int gcx = b.wn * 4, gcy = b.wm * 4;
 	s_shadow_ok = h.shadows > 0 && h.sun > 0 && h.shadow_strength > 0;
+	s_shadow_far = s_cam.dist * (town ? 2.3f : fight ? 2.6f : 2.1f);
+	const V3 mid = { s_cam.tx, s_cam.ty, s_cam.tz };
+	V3 seen[8]; // the frustum's rays on the lowest and highest ground, from the middle of the view
+	float least = -1, most = 1;
+	for (int k = 0; k < 8; k++) {
+		const float tx = tanf(s_cam.fov / 2) * s_cam.aspect, ty = tanf(s_cam.fov / 2), vx = k & 1 ? tx : -tx, vy = k & 2 ? ty : -ty;
+		const V3 d = unturn({ vx, -vy * s_eye.s - s_eye.c, vy * s_eye.c - s_eye.s });
+		const float gz = town ? k & 4 ? 260.f : 0.f : s_cam.tz + (k & 4 ? 200.f : -40.f);
+		seen[k] = s_eye.e + d * std::clamp(d.z < -1e-3f ? (gz - s_eye.e.z) / d.z : s_shadow_far, 0.f, s_shadow_far) - mid;
+		least = std::min(least, dot(seen[k], sunw)), most = std::max(most, dot(seen[k], sunw));
+	}
+	// What stands is upright on the screen wherever it is. Parallel rays would throw all its shadows toward one point of the
+	// picture; these meet in the camera's plane, so shadows fall the same way everywhere. Toward the sun from p, in view space:
+	// rays.xyz + rays.w p; in the middle that is the sun's own direction. (A town is a space of its own: parallel.)
+	const float meet = town ? 0 : std::clamp(-sun.z / s_cam.dist, .7f / least, .7f / most);
+	const float rays[4] = { sun.x, sun.y, sun.z + meet * s_cam.dist, -meet };
 	if (s_shadow_ok) {
-		s_shadow_far = s_cam.dist * (town ? 2.3f : fight ? 2.6f : 2.1f);
 		float a0 = 1e9f, a1 = -1e9f, b0 = 1e9f, b1 = -1e9f;
-		const float tx = tanf(s_cam.fov / 2) * s_cam.aspect, ty = tanf(s_cam.fov / 2);
-		for (int k = 0; k < 8; k++) { // the frustum's rays on the lowest and highest ground
-			const float vx = k & 1 ? tx : -tx, vy = k & 2 ? ty : -ty;
-			const V3 d = unturn({ vx, -vy * s_eye.s - s_eye.c, vy * s_eye.c - s_eye.s });
-			const float gz = town ? k & 4 ? 260.f : 0.f : s_cam.tz + (k & 4 ? 200.f : -40.f);
-			float q = d.z < -1e-3f ? (gz - s_eye.e.z) / d.z : s_shadow_far;
-			q = std::clamp(q, 0.f, s_shadow_far);
-			const V3 p = s_eye.e + d * q;
-			a0 = std::min(a0, dot(p, lr)), a1 = std::max(a1, dot(p, lr)), b0 = std::min(b0, dot(p, lu)), b1 = std::max(b1, dot(p, lu));
+		for (const V3& p : seen) {
+			const float w = 1 - meet * dot(p, sunw), a = dot(p, lr) / w, b_ = dot(p, lu) / w;
+			a0 = std::min(a0, a), a1 = std::max(a1, a), b0 = std::min(b0, b_), b1 = std::max(b1, b_);
 		}
 		const int size = h.shadows >= 2 ? 4096 : 2048;
-		const float ea = (a1 - a0) / size, eb = (b1 - b0) / size; // whole texels, or shadows crawl as the view scrolls
-		a0 = floorf(a0 / ea) * ea, a1 = a0 + ea * size, b0 = floorf(b0 / eb) * eb, b1 = b0 + eb * size;
-		const float mid = dot(V3{ s_cam.tx, s_cam.ty, s_cam.tz }, lf), c0 = mid - 3000, c1 = mid + 3000;
-		const float sa = 2 / (a1 - a0), sb = 2 / (b1 - b0), sc = 1 / (c1 - c0);
-		const V3 A = lr * sa, B = lu * sb, C = lf * sc;
-		const float t3[3] = { -(a0 + a1) / (a1 - a0), -(b0 + b1) / (b1 - b0), -c0 * sc };
-		const float W[16] = { A.x, B.x, C.x, 0, A.y, B.y, C.y, 0, A.z, B.z, C.z, 0, t3[0], t3[1], t3[2], 1 };
-		memcpy(s_lworld, W, sizeof W);
-		// from view space: w = eye + x r + y u + z f
-		const V3 vr = unturn({ 1, 0, 0 }), vu = unturn({ 0, -s_eye.s, s_eye.c }), vf = unturn({ 0, -s_eye.c, -s_eye.s });
-		const V3 rows[3] = { A, B, C };
-		for (int i = 0; i < 3; i++) s_lview[i] = dot(rows[i], vr), s_lview[4 + i] = dot(rows[i], vu), s_lview[8 + i] = dot(rows[i], vf), s_lview[12 + i] = dot(rows[i], s_eye.e) + t3[i];
-		s_lview[3] = s_lview[7] = s_lview[11] = 0, s_lview[15] = 1;
+		const float ea = (a1 - a0) / size, eb = (b1 - b0) / size, ma = dot(mid, lr), mb = dot(mid, lu); // whole texels, or shadows crawl as the view scrolls
+		a0 = floorf((a0 + ma) / ea) * ea - ma, a1 = a0 + ea * size, b0 = floorf((b0 + mb) / eb) * eb - mb, b1 = b0 + eb * size;
+		const V3 vr = unturn({ 1, 0, 0 }), vu = unturn({ 0, -s_eye.s, s_eye.c }), vf = unturn({ 0, -s_eye.c, -s_eye.s }); // from view space: w = eye + x r + y u + z f
+		const V3 W = sunw * -meet;
+		const V3 rows[4] = { lr * (2 / (a1 - a0)) + W * (-(a0 + a1) / (a1 - a0)), lu * (2 / (b1 - b0)) + W * (-(b0 + b1) / (b1 - b0)), lf * (1 / 6000.f) + W * .5f, W };
+		const float at[4] = { -(a0 + a1) / (a1 - a0), -(b0 + b1) / (b1 - b0), .5f, 1 }; // in the middle
+		for (int i = 0; i < 4; i++) {
+			const V3& r = rows[i];
+			s_lworld[i] = r.x, s_lworld[4 + i] = r.y, s_lworld[8 + i] = r.z, s_lworld[12 + i] = at[i] - dot(r, mid);
+			s_lview[i] = dot(r, vr), s_lview[4 + i] = dot(r, vu), s_lview[8 + i] = dot(r, vf), s_lview[12 + i] = at[i] + dot(r, s_eye.e - mid);
+		}
 
 		target(t_shadow, size, size, {}, GL_DEPTH_COMPONENT32F);
 		bind_target(t_shadow);
@@ -828,10 +872,14 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	for (int y = b.wy * 8; y < (b.wy + b.wm) * 8 && y < land.sh && !sea; y += 2)
 		for (int x = b.wx * 8; x < (b.wx + b.wn) * 8 && x < land.sw; x += 2) if (land.shore[(size_t)y * land.sw + x] > 0) { sea = true; break; }
 	if (sea) {
-		fft_waves_update(now, 1.f);
+		const float broad = std::clamp(h.water_scale, .25f, 8.f);
+		static double tide; // broader waves roll slower; a clock of its own, or they would jump when the setting changes
+		tide += dt / sqrtf(broad);
+		fft_waves_update(tide, 1.f);
 		scene_uniforms(p_sea, sw, sh, jx, jy, time);
 		glUniform4f(L(p_sea, "u_quad"), gx0, gy0, gx0 + gcx * step, gy0 + gcy * step);
 		glUniform4f(L(p_sea, "u_sea"), h.wave_height * (under ? .4f : 1.f), h.foam * (under ? .5f : 1.f), h.water_clarity, std::min(power, 1.5f));
+		glUniform2f(L(p_sea, "u_tide"), 1 / broad, (float)fmod(tide, 3600.0));
 		glUniform3f(L(p_sea, "u_deep"), .020f, .135f, .240f), glUniform3f(L(p_sea, "u_shallow"), .07f, .29f, .36f);
 		glUniform3f(L(p_sea, "u_sunw"), sunw.x, sunw.y, sunw.z);
 		fft_waves_bind(p_sea, 9);
@@ -917,7 +965,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		H3rtTrace tr = {};
 		tr.proj[0] = sw / 2.f - .5f, tr.proj[1] = sh / 2.f - .5f, tr.proj[2] = tr.proj[3] = s_eye.f;
 		tr.game[0] = tr.render[0] = (float)sw, tr.game[1] = tr.render[1] = (float)sh;
-		tr.sun[0] = sun.x, tr.sun[1] = sun.y, tr.sun[2] = sun.z, tr.sun[3] = power;
+		tr.sun[0] = sun.x, tr.sun[1] = sun.y, tr.sun[2] = sun.z, tr.sun[3] = power, memcpy(tr.rays, rays, sizeof rays);
 		tr.sun_color[0] = sunc.x, tr.sun_color[1] = sunc.y, tr.sun_color[2] = sunc.z, tr.sun_color[3] = .02f * std::max(h.shadow_softness, 0.f);
 		tr.effects = (h.rt_shadows && h.sun > 0 ? 1 : 0) | (h.rt_ao && h.ao > 0 ? 2 : 0) | (h.rt_gi > 0 ? 4 : 0) | (h.rt_reflections > 0 ? 8 : 0);
 		tr.ao_radius = h.rt_ao_radius, tr.gi_reach = 260, tr.refl_length = 1200;
@@ -1006,7 +1054,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	tex(p_light, 0, "u_color", t_scene.tex[0]), tex(p_light, 1, "u_albedo", t_scene.tex[1]), tex(p_light, 2, "u_normal", normal);
 	tex(p_light, 3, "u_depth", depth), tex(p_light, 4, "u_aotex", t_ao.tex[0]), tex(p_light, 5, "u_shadow", s_shadow_ok ? t_shadow.depth : 0);
 	glBindSampler(5, s_shadow_sampler);
-	glUniformMatrix4fv(L(p_light, "u_lmat"), 1, GL_FALSE, s_lview);
+	glUniformMatrix4fv(L(p_light, "u_lmat"), 1, GL_FALSE, s_lview), glUniform4fv(L(p_light, "u_rays"), 1, rays);
 	glUniform4f(L(p_light, "u_sun"), sun.x, sun.y, sun.z, power), glUniform3f(L(p_light, "u_sunc"), sunc.x, sunc.y, sunc.z), glUniform3f(L(p_light, "u_ambient"), ambient.x, ambient.y, ambient.z);
 	glUniform4f(L(p_light, "u_shadowp"), s_shadow_ok ? h.shadow_strength * (!town ? 1.f : dark_town(town->type) ? .36f : .72f) : 0.f, 1.5f * h.shadow_softness, town ? 2100.f : s_shadow_far * .85f, town ? 3300.f : s_shadow_far); // (a town's hills in the distance have their painted ones)
 	glUniform1f(L(p_light, "u_smap"), s_shadow_ok);
@@ -1090,6 +1138,14 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		glUniform3f(L(p_shaft, "u_down"), s_eye.s, s_eye.c, fight || town ? 0.f : s_eye.e.z), glUniform4f(L(p_shaft, "u_march"), s_shadow_far, (float)(fno % 64), s_cam.dist * .5f, 0);
 		fs_pass();
 		glBindSampler(1, 0);
+		target(t_blur, aw, ah, { GL_RGBA16F });
+		for (int pass = 0; pass < 2; pass++) {
+			bind_target(pass ? t_shaft : t_blur);
+			set_common(p_blur, sw, sh, aw, ah);
+			tex(p_blur, 0, "u_src", pass ? t_blur.tex[0] : t_shaft.tex[0]), tex(p_blur, 1, "u_depth", depth);
+			glUniform2f(L(p_blur, "u_dir"), pass ? 0.f : 1.f / aw, pass ? 1.f / ah : 0.f);
+			fs_pass();
+		}
 	} else clear_target(t_shaft, 0);
 
 	prof("shafts");
@@ -1134,7 +1190,15 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		target(t_dlss, ow, oh, { GL_RGBA8 });
 		aa = rt_present(t_ldr.fbo, t_guide.fbo, t_dlss.fbo, dlss, jpx, -jpy, !reproj_ok, h.dlss5 && dlss == 1, nr, s_cam.fov, dt * 1000);
 	}
-	s_aa = aa ? dlss == 2 ? "FSR" : h.dlss5 ? "DLSS 5" : "DLSS" : h.taa ? "TAA" : "none";
+	const bool neural = aa && h.dlss5 && strstr(rt_status(), "DLSS 5 running");
+	s_aa = aa ? dlss == 2 ? "FSR" : neural ? "DLSS 5" : "DLSS" : h.taa ? "TAA" : "none";
+	static int history = 0, lastMode = -1;
+	static float lastParams[9];
+	const bool stabilize = neural && p_nr && h.nr_stability > 0;
+	const bool reuse = reproj_ok && !jump && lastMode == h.dlss && !memcmp(lastParams, nr, sizeof nr)
+		&& t_nr[history].w == ow && t_nr[history].h == oh;
+	lastMode = stabilize ? h.dlss : -1;
+	memcpy(lastParams, nr, sizeof nr);
 	prof("dlss");
 	auto sharpen = [&](int w, int hh) {
 		if (h.sharpen <= 0) return;
@@ -1149,6 +1213,18 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	if (aa) {
 		s_hist_valid = true; // (the motion vectors need the last camera, not our history)
 		out = t_dlss.tex[0];
+		if (stabilize) {
+			for (auto& target_ : t_nr) target(target_, ow, oh, { GL_RGBA8 });
+			bind_target(t_nr[history ^ 1]);
+			set_common(p_nr, sw, sh, ow, oh);
+			tex(p_nr, 0, "u_src", out), tex(p_nr, 1, "u_hist", t_nr[history].tex[0]);
+			tex(p_nr, 2, "u_depth", depth), tex(p_nr, 3, "u_motion", t_scene.tex[5]), tex(p_nr, 4, "u_base", t_ldr.tex[0]);
+			reprojection(p_nr, jx, jy);
+			glUniform4f(L(p_nr, "u_cur"), !fight && !town ? 1.f : 0.f, 0, reuse ? 1.f : 0.f, h.nr_stability);
+			fs_pass();
+			history ^= 1;
+			out = t_nr[history].tex[0];
+		}
 		sharpen(ow, oh);
 	} else if (h.taa) {
 		target(t_hist[0], sw, sh, { GL_RGBA16F }), target(t_hist[1], sw, sh, { GL_RGBA16F });

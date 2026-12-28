@@ -54,7 +54,7 @@ void main()
 	float r_uv = r * u_proj.z / z / u_game.x; // the radius on screen
 	if (r_uv < 0.0015) { o = vec4(1.0); return; }
 	float aspect = u_game.x / u_game.y * u_proj.w / u_proj.z;
-	float a0 = ign(gl_FragCoord.xy + u_ao.z * 5.588238) * 6.2831853;
+	float a0 = ign(gl_FragCoord.xy) * 6.2831853;
 	float sum = 0.0;
 	const int N = 12;
 	for (int i = 0; i < N; i++) {
@@ -106,6 +106,7 @@ uniform sampler2D u_aotex;
 uniform sampler2DShadow u_shadow;
 uniform mat4 u_lmat;
 uniform vec4 u_sun;     // xyz view direction toward the sun, w strength
+uniform vec4 u_rays;    // toward the sun from p, for shadows: xyz + w p
 uniform vec4 u_shadowp; // x strength, y softness (shadow texels), z fade start (view depth), w fade end
 uniform vec4 u_light;   // x ao strength, y point light strength, z frame noise, w debug view
 uniform sampler2D u_more; // relief + 4 x gloss, or the way past itself
@@ -146,11 +147,12 @@ float sunShadow(vec3 p, vec3 n, float tag, float z)
 	if (u_smap < 0.5) return 1.0;
 	// normal offset against acne; people (cards facing the camera) step toward the sun past their own card
 	float texel = 1.0 / float(textureSize(u_shadow, 0).x);
-	vec3 q = p + n * (z * 0.0025) + (tag > 1.5 && tag < 3.5 ? u_sun.xyz * texture(u_more, v_uv).r : vec3(0.0));
+	vec3 q = p + n * (z * 0.0025) + (tag > 1.5 && tag < 3.5 ? normalize(u_rays.xyz + u_rays.w * p) * texture(u_more, v_uv).r : vec3(0.0));
 	vec4 lc = u_lmat * vec4(q, 1.0);
+	lc /= lc.w;
 	vec3 s = vec3(lc.xy * 0.5 + 0.5, lc.z);
 	if (any(lessThan(s.xy, vec2(0.0))) || any(greaterThan(s.xy, vec2(1.0))) || s.z > 1.0) return 1.0;
-	float a = ign(gl_FragCoord.xy + u_light.z * 7.0) * 6.2831853;
+	float a = ign(gl_FragCoord.xy) * 6.2831853;
 	mat2 rot = mat2(cos(a), sin(a), -sin(a), cos(a));
 	float lit = 0.0;
 	for (int i = 0; i < 12; i++)
@@ -182,13 +184,13 @@ vec3 mapSurround(vec2 p, float d) {
 	float line = 1.-smoothstep(.0,.035,abs(vein-.52));
 	vec3 stone = vec3(.016,.015,.014) + vec3(.06,.046,.032)*(line*.8 + grain*.4);
 	vec3 gold = vec3(1.35,.96,.4), dark = vec3(.018,.012,.008);
-	if (u_border != 0) {
+	if (u_border != 1) {
 		vec2 side = max(-p, p - 32.*u_pitch.zw);
 		float along = side.x > side.y ? p.y : p.x;
 		float y = d - 10.;
 		float x = mod(along+16.,32.)-16.;
 		float mask = 1.-smoothstep(.2,.8,abs(abs(y)-8.8));
-		if (u_border == 3) {
+		if (u_border == 4) {
             vec3 silver = vec3(.79,.88,1.0);
             float ridge = .56+.24*cos(y*.68)+.17*grain;
             vec3 marble = mix(vec3(.13,.17,.22),vec3(.46,.51,.61),vein);
@@ -199,7 +201,7 @@ vec3 mapSurround(vec2 p, float d) {
             rail = mix(rail,vec3(.04,.18,.38),1.-smoothstep(3.,4.,abs(x)+abs(y)));
             return mix(rail,marble*.14,smoothstep(9.7,10.4,abs(y)));
         }
-        if (u_border == 1) {
+        if (u_border == 2) {
 			// Long grain, recessed moulding and a domed brass pin at each joint.
 			float w = p.y + 2.4*sin(.036*p.x+.012*p.y) + 1.3*vein;
 			float fibers = .52 + .23*sin(w*1.6) + .13*sin(w*3.4) + .12*grain;
@@ -291,7 +293,7 @@ void main()
 	}
 	if (u_water.x > 0.5 && abs(dz.g - 4.0) < 0.5) {
 		// the sea (its colour is the light that came up through it: the bed, absorbed, and the water's own)
-		lit = sunShadow(p, n, dz.g, z);
+		lit = sunShadow(p, u_up, dz.g, z);
 		if (u_rt.x > 0.5) lit = min(lit, max(texture(u_rtsun, ruv).r, painted));
 		lit = mix(1.0, lit, u_shadowp.x * (u_sky0.w > 1.5 ? 0.4 : 1.0));
 		vec3 V = -normalize(p), N = n, L = u_sun.xyz;
@@ -383,10 +385,13 @@ void main()
 			vec3 d = normalize(rel), ground = c;
 			float l = luma(base.rgb), night = 1.0 - clamp(u_day.z * 1.35, 0.0, 1.0);
 			c = base.rgb * mix(0.30 + 0.70 * u_day.z, 1.0, 0.25 * u_day.z) * mix(vec3(1.0), vec3(0.62, 0.74, 1.12), night);
-			c = c * mix(vec3(1.0), vec3(1.02, 0.80, 0.74), u_dusk) + vec3(1.0, 0.42, 0.15) * u_dusk * (0.06 + 0.42 * l) * smoothstep(0.34, -0.06, d.z); // the evening
+			c = c * mix(vec3(1.0), vec3(1.02, 0.80, 0.74), u_dusk) + vec3(1.0, 0.42, 0.15) * u_dusk * (0.06 + 0.42 * l) * (1.0 - smoothstep(-0.06, 0.34, d.z)); // the evening
+			// Cool upper sky, warm band above the horizon.
+			float high = smoothstep(0.02, 0.46, d.z);
+			c *= mix(vec3(1.), mix(vec3(1.08,.96,.89), vec3(.46,.61,.97), high), u_dusk);
 			vec2 q = d.xz * 210.0, i = floor(q), f = fract(q) - 0.5; // stars between the clouds
-			float s = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453), star = smoothstep(0.965, 1.0, s) * smoothstep(0.32, 0.0, length(f - (vec2(fract(s * 91.7), fract(s * 37.3)) - 0.5) * 0.5)) * (0.75 + 0.25 * sin(u_cloud.z * (1.0 + 4.0 * fract(s * 13.0)) + s * 80.0));
-			c += vec3(0.80, 0.88, 1.0) * star * night * smoothstep(0.55, 0.15, l) * smoothstep(0.0, 0.2, d.z + 0.55);
+			float s = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453), star = smoothstep(0.965, 1.0, s) * (1.0 - smoothstep(0.0, 0.32, length(f - (vec2(fract(s * 91.7), fract(s * 37.3)) - 0.5) * 0.5))) * (0.75 + 0.25 * sin(u_cloud.z * (1.0 + 4.0 * fract(s * 13.0)) + s * 80.0));
+			c += vec3(0.80, 0.88, 1.0) * star * night * (1.0 - smoothstep(0.15, 0.55, l)) * smoothstep(0.0, 0.2, d.z + 0.55);
 			float mu = max(dot(d, u_sunw.xyz), 0.0);
 			c += u_sunc * (0.10 * pow(mu, 12.0) + 0.25 * pow(mu, 200.0)) * min(u_sun.w, 1.0);
 			c = mix(ground, c, far_);
@@ -395,7 +400,7 @@ void main()
 		o = vec4(c, nothing ? 0.3 : mix(1.0, 0.3, far_));
 		if (u_light.w < 0.5) return;
 	}
-	if (u_sky0.w < .5 && rel.z < -1. && u_light.w < .5) {
+	if (u_border > 0 && u_sky0.w < .5 && rel.z < -1. && u_light.w < .5) {
 		vec2 plane = u_eye.xy + rel.xy * (u_eye.z / -rel.z);
 		vec2 outside = max(-plane, plane - 32.*u_pitch.zw);
 		float edge = max(outside.x, outside.y);
@@ -427,7 +432,7 @@ void main()
 	for (int i = 0; i < 4; i++) {
 		ivec2 k = ivec2(i & 1, i >> 1), q = clamp(ivec2(floor(hp)) + k, ivec2(0), textureSize(u_smoke, 0) - 1);
 		float zn = texelFetch(u_depth, ivec2((vec2(q) + 0.5 + u_part.xy) * u_part.z), 0).r;
-		float w = (k.x == 0 ? 1.0 - hf.x : hf.x) * (k.y == 0 ? 1.0 - hf.y : hf.y) * (0.002 + smoothstep(48.0, 12.0, abs(zn - zs))) + 1e-5;
+		float w = (k.x == 0 ? 1.0 - hf.x : hf.x) * (k.y == 0 ? 1.0 - hf.y : hf.y) * (0.002 + (1.0 - smoothstep(12.0, 48.0, abs(zn - zs)))) + 1e-5;
 		smoke += texelFetch(u_smoke, q, 0) * w, hw += w;
 	}
 	smoke /= hw;
@@ -666,12 +671,13 @@ void main()
 	float tmax = z > 0.0 ? length(viewPos(v_uv, z)) : u_down.z > 0.0 ? u_down.z / max(dir.z * u_down.x - dir.y * u_down.y, 0.01) : u_march.x;
 	tmax = min(tmax, u_march.x);
 	float t0 = u_march.z;
-	const int N = 16;
-	float j = ign(gl_FragCoord.xy + u_march.y * 3.1);
+	const int N = 24;
+	float j = ign(gl_FragCoord.xy);
 	float lit = 0.0;
 	for (int i = 0; i < N; i++) {
 		float t = mix(t0, tmax, (float(i) + j) / float(N));
 		vec4 lc = u_lmat * vec4(dir * t, 1.0);
+		lc /= lc.w;
 		vec3 s = vec3(lc.xy * 0.5 + 0.5, lc.z);
 		float v = (any(lessThan(s.xy, vec2(0.0))) || any(greaterThan(s.xy, vec2(1.0))) || s.z > 1.0) ? 1.0 : texture(u_shadow, s);
 		lit += v;
@@ -795,6 +801,39 @@ void main()
 	if (k > 1.0) h = mu + d / k;
 	vec3 r = rgb(mix(h, ycocg(c), u_cur.w));
 	o = vec4(max(r, 0.0), 1.0);
+}
+)";
+
+// NR may change its interpretation of an unchanged surface on every frame.
+// Compare the pre-NR scene (history alpha), not the neural result, to detect real changes.
+static const char* NR_FS = R"(
+uniform sampler2D u_src, u_base, u_hist, u_depth;
+out vec4 o;
+void main() {
+	vec2 p = v_uv + u_jit;
+	vec2 d = 0.65 / vec2(textureSize(u_base, 0));
+	vec3 base = 0.25 * (texture(u_base, p+d).rgb + texture(u_base, p-d).rgb +
+		texture(u_base, p+vec2(d.x,-d.y)).rgb + texture(u_base, p+vec2(-d.x,d.y)).rgb);
+	float lum = dot(base, vec3(0.25, 0.5, 0.25));
+	vec3 c = texture(u_src, v_uv).rgb;
+	float k = u_cur.w;
+	// Bound single-frame flashes even on a camera cut. Keep high-contrast edges.
+	c = mix(c, clamp(c, base - 0.42, base + 0.42), k);
+	o = vec4(c, lum);
+	if (u_cur.z < 0.5) return;
+	float z = texture(u_depth, p).r;
+	vec2 prev = prevUV(v_uv, z);
+	// A frame change invalidates the whole sprite. Retain camera reprojection
+	// only where the underlying pixels still match the previous luminance.
+	vec2 mv = texture(u_motion, v_uv).xy;
+	bool changed = u_cur.x > .5 && all(greaterThan(mv, vec2(7.9)));
+	if (changed) prev -= mv;
+	if (any(lessThan(prev, vec2(0))) || any(greaterThan(prev, vec2(1)))) return;
+	vec4 old = texture(u_hist, prev);
+	float motion = length((prev - v_uv) * vec2(textureSize(u_base, 0)));
+	float keep = (1.0 - smoothstep(0.035, 0.14, abs(lum - old.a))) * (1.0 - smoothstep(0.1, 3.0, motion));
+	if (changed) keep *= .86 * (1. - smoothstep(.012, .045, abs(lum - old.a)));
+	o.rgb = mix(c, old.rgb, min(k, 0.94) * keep);
 }
 )";
 

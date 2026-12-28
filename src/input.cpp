@@ -47,6 +47,31 @@ static int pick(mouse_t orig, char* adv, int x, int y)
 static int __fastcall h_mouse(char* adv, int, int x, int y) { return pick(o_mouse, adv, x, y); }   // the player's turn
 static int __fastcall h_mouse2(char* adv, int, int x, int y) { return pick(o_mouse2, adv, x, y); } // another's
 
+// A right click's window opens at its tile's place in the game's own flat view, 32 pixels a tile. So for that long the view
+// starts where the tile lies under the mouse (g_view_shift: our picture stays).
+typedef int(__thiscall* info_t)(char*, const char*, int, int);
+static info_t o_info;
+POINT g_view_shift;
+static int __fastcall h_info(char* adv, int, const char* msg, int a, int b)
+{
+	const auto w = scene_latest();
+	uint16_t &ex = *(uint16_t*)(adv + 0xe4), &ey = *(uint16_t*)(adv + 0xe6);
+	auto ten = [](uint16_t v) { return (int16_t)(v << 6) >> 6; };
+	const int dx = ten(*(uint16_t*)(adv + 0xe8)) - ten(ex), dy = ten(*(uint16_t*)(adv + 0xea)) - ten(ey);
+	const int mx = at<uint8_t>(0x40a6b8), my = at<uint8_t>(0x40a6c1); // the middle: the game shows the selected hero for that one, which isn't on the map
+	if (!(*(int*)(msg + 0xc) & 0x200) || !cfg.on || !g_map_shown || !w || g_view_shift.x || g_view_shift.y || (dx == mx && dy == my)) return o_info(adv, msg, a, b);
+	int x = std::clamp((int)(s_at.x - w->rx) / 32, 0, std::max(w->rw / 32 - 1, 0));
+	const int y = std::clamp((int)(s_at.y - w->ry) / 32, 0, std::max(w->rh / 32 - 1, 0));
+	if (x == mx && y == my) x++;
+	const uint16_t ox = ex, oy = ey;
+	ex = (ox & ~0x3ff) | ((ten(ox) + dx - x) & 0x3ff), ey = (oy & ~0x3ff) | ((ten(oy) + dy - y) & 0x3ff);
+	g_view_shift = { x - dx, y - dy };
+	const int r = o_info(adv, msg, a, b);
+	g_view_shift = {};
+	ex = ox, ey = oy, *(int*)(adv + 0xec) = dx, *(int*)(adv + 0xf0) = dy;
+	return r;
+}
+
 // ---------------------------------------------------------------- full screen
 // F4, and "Full-screen mode" in HD Mod's launcher: a window without a frame over the whole monitor, the game's picture as
 // large as fits. The game's own way is another display mode, which HD Mod refuses for all but the monitor's own sizes and
@@ -92,8 +117,62 @@ static POINT to_game(POINT p) // from the window's pixels to the game's
 	RECT r;
 	if (!GetClientRect(g_hwnd, &r) || r.right < 1 || r.bottom < 1 || (r.right == g_game_w && r.bottom == g_game_h)) return p;
 	const RECT q = picture_in(r.right, r.bottom);
-	auto at = [](LONG v, LONG a, LONG b, int n) { return (LONG)std::clamp((int)floor((v - a + .5) * n / (b - a)), 0, n - 1); };
-	return { at(p.x, q.left, q.right, g_game_w), at(p.y, q.top, q.bottom, g_game_h) };
+	const bool full = FULL;
+	auto to = [full](LONG v, LONG a, LONG b, int n) { const int k = (int)floor((v - a + .5) * n / (b - a)); return (LONG)(full ? std::clamp(k, 0, n - 1) : k); }; // (beside a window is beside it)
+	return { to(p.x, q.left, q.right, g_game_w), to(p.y, q.top, q.bottom, g_game_h) };
+}
+// A town with another size for it or its windows: the point of the whole picture under this one of the screen's (game pixels)
+static bool town_resized() { return g_town_shown && (cfg.town_size < 1 || cfg.town_ui > 1); }
+static POINT in_town(POINT p)
+{
+	if (!town_resized() || g_menu) return p;
+	const float k = std::clamp(cfg.town_size, .4f, 1.f), cx = g_game_w / 2.f, cy = g_game_h / 2.f;
+	const int n = g_town_nwin;
+	if (n) { // a window is open: only what is in one counts, the topmost first
+		const float u = town_win_scale(g_game_w, g_game_h), x = cx + (p.x + .5f - cx) / u, y = cy + (p.y + .5f - cy) / u;
+		for (int i = n - 1; i >= 0; i--) if (const TownWin r = g_town_win[i]; x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h) return { (LONG)x, (LONG)y };
+		return { 0, 0 };
+	}
+	const int W = std::min(800, g_game_w), H = std::min(226, g_game_h);
+	if (g_town_panel) {
+		const float u = std::min(std::clamp(cfg.town_ui, 1.f, 2.5f), (float)g_game_w / W), foot = g_game_h * (1 + k) / 2;
+		const float x = (p.x + .5f - (g_game_w - W * u) / 2) / u, y = (p.y + .5f - (foot - H * u)) / u;
+		if (x >= 0 && x < W && y >= 0 && y < H) return { (LONG)((g_game_w - W) / 2 + x), (LONG)(g_game_h - H + y) };
+	}
+	auto at = [k](LONG v, int size) { return (LONG)std::clamp((int)floorf((v + .5f - size * (1 - k) / 2) / k), 0, size - 1); };
+	return { at(p.x, g_game_w), at(p.y, g_game_h) };
+}
+// HD Mod makes the window for this way of drawing as one that knows nothing of Windows' display scaling. Windows then takes
+// our picture down to 96 dots an inch and enlarges it again: at 150 % a 4K screen showed no more than 2560 x 1440, blurred.
+static HWND WINAPI h_window(DWORD ex, LPCSTR c, LPCSTR t, DWORD style, int x, int y, int w, int h, HWND p, HMENU m, HINSTANCE i, void* d)
+{
+	SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); // (as in HD Mod's other ways)
+	return CreateWindowExA(ex, c, t, style, x, y, w, h, p, m, i, d);
+}
+static RECT windowed(LONG style) // the window without full screen: as large as Windows made it before, if it fits
+{
+	const UINT dpi = std::max(GetDpiForWindow(g_hwnd), 96u);
+	RECT f = {};
+	AdjustWindowRectExForDpi(&f, style, GetMenu(g_hwnd) != nullptr, 0, dpi);
+	MONITORINFO m = { sizeof m };
+	float k = dpi / 96.f;
+	if (GetMonitorInfoA(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTONEAREST), &m))
+		k = std::min({ k, float(m.rcWork.right - m.rcWork.left - (f.right - f.left)) / g_game_w, float(m.rcWork.bottom - m.rcWork.top - (f.bottom - f.top)) / g_game_h });
+	k = std::max(k, 1.f);
+	RECT r = { 0, 0, f.right - f.left + lroundf(g_game_w * k), f.bottom - f.top + lroundf(g_game_h * k) };
+	OffsetRect(&r, at<int>(0x698800), at<int>(0x698804));
+	return r;
+}
+static void pointer_size() // HD Mod's other ways enlarge the mouse pointer as much as the picture; for this one it goes by Windows' scaling
+{
+	RECT r;
+	static LONG was;
+	if (!s_known || !GetClientRect(g_hwnd, &r) || r.right < 1 || r.bottom < 1 || (r = picture_in(r.right, r.bottom), r.right - r.left == was)) return;
+	int *w = hd_var("HD.SRez.X"), *h = hd_var("HD.SRez.Y"), *dpi = hd_var("HD.dpi"), *again = hd_var("HD.scx2.reset");
+	if (!w || !h || !dpi || !again) return;
+	was = r.right - r.left;
+	*w = was, *h = r.bottom - r.top, *dpi = 96 << 16 | 96;
+	if (*again) ((void(*)())*again)();
 }
 static void full_screen(bool on)
 {
@@ -105,10 +184,10 @@ static void full_screen(bool on)
 	((void(__fastcall*)(void*))0x4f8810)(nullptr); // the menu bar
 	if (!on) display_menu(g_hwnd);
 	MONITORINFO m = { sizeof m };
-	RECT r = { 0, 0, g_game_w, g_game_h };
+	RECT r = {};
 	if (on && GetMonitorInfoA(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTONEAREST), &m))
 		r = cfg.window_mode == 3 ? m.rcWork : m.rcMonitor;
-	else AdjustWindowRectEx(&r, style, GetMenu(g_hwnd) != nullptr, 0), OffsetRect(&r, at<int>(0x698800) - r.left, at<int>(0x698804) - r.top);
+	else r = windowed(style);
 	SetWindowPos(g_hwnd, HWND_NOTOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED);
 	if (!cfg.window_mode) ((void(*)())0x50c370)(); // Only HD Mod's own F4 mode writes its settings.
 	CallWindowProcA(s_game, g_hwnd, WM_EXITSIZEMOVE, 0, 0); // (HD Mod holds the mouse in the window, or lets it go)
@@ -118,13 +197,13 @@ static void full_screen(bool on)
 static BOOL WINAPI h_cursor(POINT* p) // the game takes it as it is
 {
 	if (!GetCursorPos(p)) return FALSE;
-	if (g_hwnd && FULL) ScreenToClient(g_hwnd, p), *p = to_game(*p), ClientToScreen(g_hwnd, p);
+	if (g_hwnd) ScreenToClient(g_hwnd, p), *p = in_town(to_game(*p)), ClientToScreen(g_hwnd, p);
 	return TRUE;
 }
 static BOOL WINAPI h_clip(const RECT* r) // HD Mod means the game's size
 {
 	RECT c;
-	if (r && g_hwnd && FULL && GetClientRect(g_hwnd, &c) && c.right > 0 && c.bottom > 0) c = picture_in(c.right, c.bottom), MapWindowPoints(g_hwnd, nullptr, (POINT*)&c, 2), r = &c;
+	if (r && g_hwnd && GetClientRect(g_hwnd, &c) && c.right > 0 && c.bottom > 0) c = picture_in(c.right, c.bottom), MapWindowPoints(g_hwnd, nullptr, (POINT*)&c, 2), r = &c;
 	return ClipCursor(r);
 }
 static BOOL WINAPI h_modes(LPCSTR dev, DWORD i, DEVMODEA* m) // one more behind the last: the size the game has, whatever it is (it stands in its code, from HD Mod)
@@ -148,6 +227,7 @@ void full_screen_init()
 	s_known = !IsBadReadPtr((void*)0x601f8c, 10) && at<uint32_t>(0x4f8810) == 0x0875c985 && at<uint8_t>(0x50c370) == 0xe9 && at<uint8_t>(0x601f8c) == 0x68 && at<uint8_t>(0x601f91) == 0x68;
 	if (!s_known) { logf("full screen: not the game I know"); return; }
 	import_over(nullptr, "timeBeginPeriod", h_start);
+	import_over(nullptr, "CreateWindowExA", h_window);
 }
 
 // ---------------------------------------------------------------- messages
@@ -169,6 +249,11 @@ static bool over_map(HWND h, LPARAM l, bool screen)
 }
 static LRESULT CALLBACK message(HWND h, UINT m, WPARAM w, LPARAM l)
 {
+	if (m == WM_APP + 432 || m == WM_RBUTTONDOWN || m == WM_RBUTTONUP || m == WM_KILLFOCUS) {
+		extern void town_tooltip_message(UINT);
+		town_tooltip_message(m);
+		if (m == WM_APP + 432) return 0;
+	}
 	if (s_switch && m == s_switch) {
 		if (cfg.window_mode >= 2) s_borderless = cfg.window_mode;
 		full_screen(cfg.window_mode ? cfg.window_mode >= 2 : s_launcher_full);
@@ -197,6 +282,7 @@ static LRESULT CALLBACK message(HWND h, UINT m, WPARAM w, LPARAM l)
 		return 0;
 	}
 	if (s_known && FULL && (m == WM_DISPLAYCHANGE || (m == WM_SETTINGCHANGE && w == SPI_SETWORKAREA && cfg.window_mode == 3))) full_screen(true);
+	if (m == WM_SIZE) pointer_size();
 	const bool mouse = m >= WM_MOUSEFIRST && m <= WM_MOUSELAST;
 	if (mouse && m != WM_MOUSEWHEEL) { const POINT p = s_at = to_game({ (short)LOWORD(l), (short)HIWORD(l) }); l = MAKELPARAM(p.x, p.y); } // from here on in the game's pixels
 	if (m == WM_KEYDOWN && w == 'O' && GetKeyState(VK_CONTROL) < 0 && !(l >> 30 & 1)) {
@@ -209,6 +295,7 @@ static LRESULT CALLBACK message(HWND h, UINT m, WPARAM w, LPARAM l)
 	if (g_menu) {
 		if (menu_message(m, w, mouse && m != WM_MOUSEWHEEL ? MAKELPARAM((short)LOWORD(l) * g_out_w / g_game_w, (short)HIWORD(l) * g_out_h / g_game_h) : l)) return 0;
 	}
+	if (mouse && m != WM_MOUSEWHEEL) { const POINT p = in_town({ (short)LOWORD(l), (short)HIWORD(l) }); l = MAKELPARAM(p.x, p.y); }
 	if (m == WM_MOUSEMOVE) g_mouse_u = (float)(short)LOWORD(l) / g_game_w, g_mouse_v = (float)(short)HIWORD(l) / g_game_h;
 	if (g_town_shown && mouse && m != WM_MOUSEWHEEL) {
 		const auto f = scene_latest();
@@ -265,8 +352,14 @@ void input_init(bool known) // (the game's thread, with its window and the other
 		s_switch = RegisterWindowMessageA("Heroes3HD2D.DisplayMode");
 		if (cfg.window_mode >= 2) s_borderless = cfg.window_mode;
 		if (FULL || cfg.window_mode) full_screen(cfg.window_mode ? cfg.window_mode >= 2 : s_launcher_full);
-		else display_menu(g_hwnd);
+		else {
+			display_menu(g_hwnd);
+			const RECT r = windowed(GetWindowLongA(g_hwnd, GWL_STYLE));
+			SetWindowPos(g_hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+		}
 	}
+	pointer_size();
 	if (!known) return;
 	if (!(o_mouse = (mouse_t)hook_over(0x40e2c0, h_mouse)) || !(o_mouse2 = (mouse_t)hook_over(0x40de10, h_mouse2))) logf("the mouse functions are not the ones I know");
+	else if (at<uint32_t>(0x40a6b2) != 0xecbe83 || at<uint32_t>(0x40a6bb) != 0xf0be83 || !(o_info = (info_t)hook_over(0x40a530, h_info))) logf("a right click's windows stay where the game puts them");
 }

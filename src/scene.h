@@ -145,6 +145,7 @@ bool picture_is_map(float x, float y);     // (any thread) at a point of the pic
 bool scene_picture(uint32_t& no, int& w, int& h, bool& map, void (*take)(const uint32_t*, int, int)); // (renderer) the newest picture, if it's another than no
 void scene_uploads(std::vector<SprUpload>& out, std::vector<std::pair<int, Shape>>& shapes, bool& reset);
 extern bool g_map_shown;                   // the last picture has the map in it
+extern POINT g_view_shift;                 // while a right click has its window: the view starts this many tiles off
 
 // battle.cpp (the game's thread)
 extern bool g_battle_shown;                // the last picture is a battle in 3D
@@ -157,6 +158,11 @@ bool battle_drag(UINT m, WPARAM w, int x, int y); // the camera's: middle button
 
 struct Camera;
 // town.cpp (the game's thread)
+extern bool g_town_panel;                  // its panel is there, no window takes its place
+struct TownWin { int x, y, w, h; };         // a window over the town, in the game's pixels
+extern TownWin g_town_win[8];
+extern int g_town_nwin;
+float town_win_scale(int W, int H);        // how large they are shown: what was asked for, as far as they fit
 extern bool g_town_shown;                  // the last picture is a town in 3D
 extern float g_mouse_u, g_mouse_v;         // where the mouse is in the window (0..1)
 bool town_on();
@@ -195,6 +201,7 @@ bool camera_pick(const Camera& c, const Land& l, float u, float v, float& x, flo
 
 // input.cpp
 void full_screen_init();
+int* hd_var(const char* name);
 void input_init(bool known);
 void request_window_mode();
 bool window_message(UINT m, WPARAM w, LPARAM l); // ours

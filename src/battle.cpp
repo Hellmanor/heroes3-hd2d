@@ -319,6 +319,27 @@ static void pcx8(char* p, int sx, int sy, int w, int h, void* buf, int x, int y,
 			o_pcx8(p, at % scan, at / scan % ph, m, 1, buf, x + i, y + j, W, H, pitch, key);
 		}
 }
+// The panels of HD Mod and of ERA's plugins beside the field: heroes, spells, the turns to come. Some are drawn in pieces, one below the other, and a frame around them
+static void panel(int x, int y, int w, int h, const void* buf, int W, int H, int pitch)
+{
+	if (buf != *(void**)(SCREEN + 0x30) || w < 50 || w > 100 || h < 60 || !battle_on() || (x + w > s_x0 && x < s_x0 + PAINT_W) || x < 0 || y < 0 || x + w > W || y + h > H) return;
+	std::vector<uint32_t> sign;
+	for (int i = 0; i < w; i += 5) sign.push_back(((uint32_t*)((char*)buf + (y + 1) * pitch))[x + i] & 0xffffff);
+	Moved p = { x, y, w, h, 0, 0 };
+	for (size_t i = 0; i < s_moved.size();) {
+		Moved& m = s_moved[i];
+		if (x >= m.x && y >= m.y && x + w <= m.x + m.w && y + h <= m.y + m.h) { // a part of one we have
+			if (y == m.y && w == m.w) m.sign = sign;
+			return;
+		}
+		if ((m.x == p.x && m.w == p.w && m.y <= p.y + p.h && p.y <= m.y + m.h) || (m.x >= p.x && m.y >= p.y && m.x + m.w <= p.x + p.w && m.y + m.h <= p.y + p.h)) {
+			const int end = std::max(p.y + p.h, m.y + m.h);
+			if (m.y < p.y) p.y = m.y, sign = m.sign;
+			p.h = end - p.y, s_moved.erase(s_moved.begin() + i), i = 0;
+		} else i++;
+	}
+	p.sign = sign, p.px.assign((size_t)p.w * p.h, 0), s_moved.push_back(p);
+}
 static void __fastcall h_pcx8(char* p, int, int sx, int sy, int w, int h, void* buf, int x, int y, int W, int H, int pitch, int key)
 {
 	if (to_field(buf, x, y, w, h) && ours() && s_on) { // pieces of a town: ours stands there (nature.cpp)
@@ -328,18 +349,12 @@ static void __fastcall h_pcx8(char* p, int, int sx, int sy, int w, int h, void* 
 		return;
 	}
 	pcx8(p, sx, sy, w, h, buf, x, y, W, H, pitch, key);
-	const void* scr = *(void**)(SCREEN + 0x30);
-	if (buf == scr && w >= 60 && w <= 100 && h >= 60 && h < 500 && battle_on() && (x + w <= s_x0 || x >= s_x0 + PAINT_W) && x >= 0 && y >= 0 && x + w <= W && y + h <= H) { // HD Mod's panels beside the field
-		auto it = std::find_if(s_moved.begin(), s_moved.end(), [&](const Moved& m) { return m.x == x && m.y == y; });
-		if (it == s_moved.end()) it = s_moved.insert(s_moved.end(), { x, y, w, h, 0, 0 });
-		it->w = w, it->h = h, it->sign.clear(), it->px.assign((size_t)w * h, 0);
-		for (int i = 0; i < w; i += 5) it->sign.push_back(((uint32_t*)((char*)scr + (y + 1) * pitch))[x + i] & 0xffffff);
-	}
+	panel(x, y, w, h, buf, W, H, pitch);
 }
 static void __fastcall h_pcx16(char* p, int, int sx, int sy, int w, int h, void* buf, int x, int y, int W, int H, int pitch, int key)
 {
 	if (tag_blit(p, sx, sy, w, h, buf, x, y)) return;
-	if (w < 1 || h < 1 || !to_field(buf, x, y, w, h) || !ours()) { o_pcx16(p, sx, sy, w, h, buf, x, y, W, H, pitch, key); return; }
+	if (w < 1 || h < 1 || !to_field(buf, x, y, w, h) || !ours()) { o_pcx16(p, sx, sy, w, h, buf, x, y, W, H, pitch, key), panel(x, y, w, h, buf, W, H, pitch); return; }
 	// the field itself, or what was under something that moves on
 	for (int j = std::max(y, s_y0); j < std::min({ y + h, s_y0 + PAINT_H, H }); j++) {
 		uint32_t* r = (uint32_t*)((char*)buf + j * pitch);
@@ -706,14 +721,15 @@ void battle_picture(std::vector<uint32_t>& px, int w, int h)
 	}
 	if (s_dirty || had || !s_rays.empty()) publish();
 
-	// the bar goes to the bottom of the window, HD Mod's panels into its upper corners
+	// the bar goes to the bottom of the window, the panels into its upper corners, side by side as they were
 	const Moved bar = { s_x0 - 3, s_y0 + PAINT_H, PAINT_W + 6, 87, 0, 0 };
 	if (s_moved.empty() || s_moved[0].x != bar.x || s_moved[0].y != bar.y) s_moved.assign(1, bar), s_moved[0].px.assign((size_t)bar.w * bar.h, 0);
 	std::vector<uint32_t> o((size_t)w * h, KEY);
 	if (const uint32_t c = px[(size_t)std::min(s_y0 + 2, h - 1) * w + std::min(s_x0 + 2, w - 1)] & 0xffffff; keyed(c) && !covered(s_x0 + 2, s_y0 + 2)) std::fill(o.begin(), o.end(), c); // (dimmed under a dialog)
 	const bool room = s_x0 > 60 || h > 640;
 	const uint32_t dim = (o[0] & 255) + 1;
-	int left_y = 6, right_y = 6;
+	int left = w, right = 0, top[2] = { h, h };
+	for (size_t i = 1; i < s_moved.size(); i++) { const Moved& m = s_moved[i]; left = std::min(left, m.x), right = std::max(right, m.x + m.w); int& t = top[m.x > s_x0]; t = std::min(t, m.y); }
 	for (size_t i = 0; i < s_moved.size();) {
 		Moved& m = s_moved[i];
 		if (i && !covered(m.x + 1, m.y + 1)) {
@@ -722,8 +738,7 @@ void battle_picture(std::vector<uint32_t>& px, int w, int h)
 			if (same * 10 < k * 9) { s_moved.erase(s_moved.begin() + i); continue; } // taken away
 		}
 		if (!i) m.X = room ? (w - m.w) / 2 : m.x, m.Y = room ? h - m.h : m.y;
-		else if (m.x < s_x0) m.X = 6, m.Y = left_y, left_y += m.h + 4;
-		else m.X = w - 6 - m.w, m.Y = right_y, right_y += m.h + 4;
+		else m.X = m.x < s_x0 ? 6 + m.x - left : w - 6 - right + m.x, m.Y = 6 + m.y - top[m.x > s_x0];
 		for (int y = 0; y < m.h; y++) for (int x = 0; x < m.w; x++) {
 			const int sx = m.x + x, sy = m.y + y;
 			uint32_t& c = m.px[(size_t)y * m.w + x];
