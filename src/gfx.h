@@ -17,6 +17,7 @@ struct Target {
 GLuint gl_program(const char* name, std::initializer_list<std::pair<GLenum, std::string>> stages);
 inline GLint L(GLuint p, const char* n) { return glGetUniformLocation(p, n); }
 
+void gfx_active(bool active);
 void gfx_start();                          // the game's window is there
 // lettering.cpp: the game's texts in a font of Windows, over its own letters
 struct ImFont;

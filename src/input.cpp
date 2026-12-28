@@ -293,6 +293,7 @@ static LRESULT CALLBACK message(HWND h, UINT m, WPARAM w, LPARAM l)
 		return 0;
 	}
 	if (s_known && FULL && (m == WM_DISPLAYCHANGE || (m == WM_SETTINGCHANGE && w == SPI_SETWORKAREA && cfg.window_mode == 3))) full_screen(true);
+	if (m == WM_ACTIVATEAPP) gfx_active(w != 0);
 	if (m == WM_SIZE) pointer_size();
 	const bool mouse = m >= WM_MOUSEFIRST && m <= WM_MOUSELAST;
 	if (mouse && m != WM_MOUSEWHEEL) { const POINT p = s_at = to_game({ (short)LOWORD(l), (short)HIWORD(l) }); l = MAKELPARAM(p.x, p.y); } // from here on in the game's pixels

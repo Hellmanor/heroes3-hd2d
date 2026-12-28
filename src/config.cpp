@@ -11,6 +11,7 @@ bool g_polish;
 const Opt OPTS[] = {
 	H("Picture"),
 	I(on, "HD picture", "Off: the game's own flat picture (Ctrl+Shift+O switches)", 0, 1, nullptr),
+	I(background_fps, "Background FPS", "Limit rendering while another application is active. 0: unlimited. Rendering pauses when minimized.", 0, 120, nullptr),
 	I(window_mode, "Display mode", "F4 toggles the framed window. Borderless uses the current desktop resolution.", 0, 3, "Follow HD Mod\0Windowed\0Borderless\0Borderless (taskbar visible)\0"),
 	I(era_hd, "ERA HD graphics", "Use matching artwork from era_hd.pack. Restart the game to apply changes.", 0, 1, nullptr),
 	I(vsync, "V-sync", nullptr, 0, 1, nullptr),

@@ -10,6 +10,9 @@
 #include <stb/stb_image_write.h>
 
 int g_out_w = 1920, g_out_h = 1080, g_out_x, g_out_y;
+static std::atomic<bool> s_active{ true };
+void gfx_active(bool active) { s_active = active; }
+
 static HDC s_dc;
 static HGLRC s_ctx;
 static GLuint s_vao, s_present, s_ui;
@@ -266,6 +269,20 @@ static DWORD WINAPI render_thread(void*)
 	uint32_t pic = 0;
 	bool map = false;
 	for (;;) {
+		// Keep the game thread running. On restore, consume only the latest picture.
+		// Check focus frequently even at very low background frame rates.
+		if (IsIconic(g_hwnd)) { Sleep(50); continue; }
+		const int cap = s_active ? 0 : cfg.background_fps;
+		if (cap > 0) {
+			static double next;
+			LARGE_INTEGER ticks, hz;
+			QueryPerformanceCounter(&ticks);
+			QueryPerformanceFrequency(&hz);
+			const double current = double(ticks.QuadPart) / hz.QuadPart;
+			const double period = 1.0 / cap;
+			if (next > current && next <= current + period) { Sleep(5); continue; }
+			next = (next > current || current - next >= period ? current : next) + period;
+		}
 		int pw, ph;
 		pace_frame(); // wait before sampling the latest UI and world
 		static int textMode = -1;
