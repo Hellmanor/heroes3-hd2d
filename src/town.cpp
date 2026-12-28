@@ -1149,7 +1149,7 @@ extern const char* const TOWN_LIFE[2];
 static GLuint life_program() { static GLuint p; if (!p) p = gl_program("town's air", { { GL_VERTEX_SHADER, std::string(TOWN_SCENE) + TOWN_LIB + TOWN_LIFE[0] }, { GL_FRAGMENT_SHADER, std::string(TOWN_SCENE) + TOWN_LIFE[1] } }); return p; }
 static GLuint p_ground, p_part, p_ground_s, p_part_s, t_paint, t_paint2, t_sky, t_deep, t_deep2, t_flow, t_parts, t_shapes;
 constexpr int ROOM = 2048;
-struct Slot { int u = 0, v = 0, w = 0, h = 0, layer = 0; const TownPic* pic = nullptr; std::shared_ptr<const TownPic> hold; double t = -1e9; bool moves = false; };
+struct Slot { int u = 0, v = 0, w = 0, h = 0, layer = 0; const TownPic* pic = nullptr; std::shared_ptr<const TownPic> hold; double t = -1e9; bool moves = false; double duration = .15; };
 static std::vector<Slot> s_slots;
 static std::vector<uint32_t> s_cols;  // the ground's colours, for the rays: a cell of 16 px each
 uint32_t town_colour(int x, int y) { return s_cols[(size_t)y * (TOWN_MW / 16) + x]; }
@@ -1228,6 +1228,7 @@ void town_upload(const World& f, double t)
 		const TownPart& p = o.parts[i];
 		Slot& s = s_slots[i];
 		if (!s.w || s.pic == p.pic.get()) continue;
+		s.duration = std::clamp(t - s.t, .016, .15);
 		s.moves = s.pic != nullptr, s.layer ^= 1, s.t = t, s.pic = p.pic.get(), s.hold = p.pic;
 		glTextureSubImage3D(t_parts, 0, s.u, s.v, s.layer, p.w, p.h, 1, GL_RGBA, GL_UNSIGNED_BYTE, p.pic->px.data());
 	}
@@ -1269,7 +1270,15 @@ void town_draw(const World& f, int what, const TownLight& L, double t) // its pr
 		if (!s.w || (q.soft == 2 && what == TOWN_PARTS_SHADOW) || (what == TOWN_MIRROR && o.type == 9 && (q.id == 36 || q.id == 43))) continue; // (the whirlpool lies in the water)
 		glUniform1f(burn, q.burns);
 		const float age = q.since ? (float)std::clamp((now() - q.since) / 1.6, 0., 1.) : 1.f;
-		glUniform4f(state, (float)s.layer, (float)(s.layer ^ 1), s.moves && cfg.smooth ? (float)std::clamp((t - s.t) / .15, 0., 1.) : 1.f, q.soft == 2 ? -1.f : age + q.soft * 4);
+		float phase = 1.f;
+		if (s.moves && cfg.animation_interp) {
+			phase = (float)std::clamp((t - s.t) / s.duration, 0., 1.);
+			if (cfg.animation_interp < 3) {
+				const float steps = (float)(1 << cfg.animation_interp);
+				phase = std::min(1.f, (floorf(phase * steps) + 1) / steps);
+			}
+		}
+		glUniform4f(state, (float)s.layer, (float)(s.layer ^ 1), phase, q.soft == 2 ? -1.f : age + q.soft * 4);
 		glUniform4f(line, 1.f, .86f, .45f, q.over ? 1.f : 0.f);
 		glUniform4f(from, (float)s.u, (float)s.v, 1.f / ROOM, 1.f / ROOM);
 		glUniform4f(at_, (float)q.x, (float)q.y, (float)q.w, (float)q.h);

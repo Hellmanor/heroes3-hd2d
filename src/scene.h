@@ -24,6 +24,10 @@ struct Spr {
 	// Animation identity only. The renderer never dereferences the game's DEF pointer.
 	uint32_t creature_def;
 	uint16_t group, frame, frame_count;
+	bool adventure;
+    bool windmill;
+    // Fixed building silhouette, in atlas coordinates. Layer plus one, zero if absent.
+    uint16_t baseU, baseV, baseLayer;
 };
 // the volcanoes: the crater in the whole picture (y down), its radius and that of the cloud above, how high it gets, how thick;
 // the rows above cut are painted smoke, which makes room for ours

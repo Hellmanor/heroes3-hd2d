@@ -12,6 +12,7 @@ struct Config {
 	float pitch = 67, fov = 57, zoom = 1.06f; // the camera: degrees down, field of view, zoom
 	float tall = 1.09f;           // things: 1 as they are drawn
 	int smooth = 1;           // moving things and scrolling between two of the game's steps
+	int animation_interp = 0;
 	float sky = 0.79f;            // the light that isn't the sun's; it goes with the sun: at 0, night
 	float sun = 1.27f, sun_elevation = 56, sun_azimuth = 177; // azimuth: clockwise from north
 	int shadows = 2;          // sun shadow map: 0 off, 1 2048, 2 4096

@@ -654,6 +654,26 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 		if (!known) return;
 		Spr s = { x, y, i->u, i->v, i->w, i->h, i->ox, i->oy, i->layer, (uint8_t)fxs, (uint16_t)shape_for(is_def(body) && frames(body, g) ? body : d, g, t), (uint16_t)type, uid, i->ex, i->ey, i->emit, i->glow, x + d->w / 2.f };
 		s.ay = y - s_shape[t ? s.shape : shape_for(is_def(body) ? body : d, 0, nullptr)].foot, s.vent = (uint8_t)vent_of(d);
+		const int count = frames(d, g);
+		// Both windmill variants share an eight-frame quarter turn.
+        const bool mill = type == 112 || !_strnicmp(d->name,"avmwnd",6) || !_strnicmp(d->name,"avmwms",6);
+        if (count > 1 && (type == 53 || (type >= 88 && type <= 90))) {
+            // Loading frame zero can grow the image cache. Use the copied sprite fields.
+            const Img* ref = image(d,g,0,flag);
+            if (ref->w == s.w && ref->h == s.h && ref->ox == s.ox && ref->oy == s.oy) {
+                s.baseU = ref->u; s.baseV = ref->v; s.baseLayer = ref->layer + 1;
+            }
+            // Emission is in DEF canvas coordinates and does not depend on crop size.
+            if (ref->w && ref->h) {
+                s.ex = ref->ex; s.ey = ref->ey; s.emit = ref->emit; s.glow = ref->glow;
+            }
+        }
+        s.windmill = mill && count == 8 && d->w == 160 && d->h == 96;
+        if ((!mill || s.windmill) && uid && count > 1 && f >= 0) {
+			s.creature_def = (uint32_t)(uintptr_t)d;
+			s.group = (uint16_t)g, s.frame = (uint16_t)(f % count), s.frame_count = (uint16_t)count;
+			s.adventure = true;
+		}
 		k.i = (uint32_t)list.size();
 		list.push_back(s), order.push_back(k);
 	};

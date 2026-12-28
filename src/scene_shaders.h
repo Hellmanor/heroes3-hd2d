@@ -462,7 +462,7 @@ void main()
 
 // sprites: each a sheet of small squares that follows the thing's depth (record.cpp, make_shape)
 static const char* CARD_VS = R"(
-struct Inst { vec4 a, b, c, d, e, f; };
+struct Inst { vec4 a, b, c, d, e, f, anchor; };
 layout(std430, binding = 0) readonly buffer Insts { Inst u_inst[]; };
 layout(binding = 9) uniform sampler2DArray u_shape; // SHAPE x SHAPE: front, back, where it touches the ground: px north of the picture's lower edge
 uniform int u_base, u_mode;  // 0 what lies on the ground, 1 what stands, 2 its front and 3 its back as casters, 4 contact shadows, 5 seen through a wall, 6 upside down in the water
@@ -471,7 +471,7 @@ uniform float u_tall;        // a pixel of height, on the screen
 uniform float u_nearer;      // battles: before what is this much closer, or it would be cut by the ground
 uniform vec4 u_peye, u_pcam; // the camera of the last picture
 noperspective out vec2 v_uv; // atlas texels
-flat out vec4 v_c, v_rect;
+flat out vec4 v_c, v_rect, v_anchor;
 flat out int v_fx;
 flat out vec4 v_line;
 out vec3 v_view, v_n;
@@ -513,6 +513,7 @@ void main()
 	vec2 q = u_mode == 4 ? Q[gl_VertexID % 6] : (Q[gl_VertexID % 6] + vec2(cell % N, cell / N)) / float(N);
 	if ((u_mode == 2 || u_mode == 3) && (fx & 16) != 0) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; } // (a battlefield's painted background throws no shadow)
 	bool flip = (fx & 128) != 0;
+	v_anchor = s.anchor;
 	v_c = s.c, v_rect = vec4(s.c.xy, s.b.xy), v_q = q * 2.0 - 1.0, v_fx = fx, v_line = s.f, v_lift = s.e.w;
 	vec2 full = s.a.zw + vec2(q.x, 1.0 - q.y) * s.b.xy; // from the left, from below
 	vec2 at_ = vec2(s.a.x + (flip ? s.b.z - full.x : full.x), full.y) - vec2(s.e.x, s.a.y - s.e.y); // from its foot
@@ -566,19 +567,22 @@ void main()
 static const char* CARD_ART = R"(
 layout(binding = 8) uniform sampler2DArray u_atlas;
 layout(binding = 11) uniform sampler2DArray u_pose;
-flat in vec4 v_c;
+flat in vec4 v_c, v_anchor;
+flat in vec4 v_rect;
 vec4 ART(ivec2 p) {
+	// Map atlas entries have only one transparent pixel of padding.
+	if (any(lessThan(p, ivec2(v_rect.xy))) || any(greaterThanEqual(p, ivec2(v_rect.xy + v_rect.zw)))) return vec4(0.0);
 	if (v_c.z < 0.0) return texelFetch(u_pose, ivec3(p, int(-v_c.z - 1.0)), 0);
 	return texelFetch(u_atlas, ivec3(p, int(v_c.z + 0.5)), 0);
 }
 vec4 atlas(vec2 t) {
+	if (any(lessThan(t, v_rect.xy - 0.5)) || any(greaterThan(t, v_rect.xy + v_rect.zw + 0.5))) return vec4(0.0);
 	if (v_c.z < 0.0) return textureLod(u_pose, vec3(t / vec2(textureSize(u_pose, 0).xy), -v_c.z - 1.0), 0.0);
 	return textureLod(u_atlas, vec3(t / 4096.0, v_c.z), 0.0);
 }
 )";
 static const char* CARD_FS = R"(
 noperspective in vec2 v_uv;
-flat in vec4 v_rect;
 flat in int v_fx;
 flat in vec4 v_line;
 in vec3 v_view, v_n;
@@ -591,10 +595,17 @@ layout(binding = 9) uniform sampler2DArray u_shape;
 uniform int u_mode;
 uniform float u_nearer;
 uniform vec4 u_cardp; // night, relief, contact strength, glow
-float solid(vec2 t) { return any(lessThan(t, v_rect.xy)) || any(greaterThan(t, v_rect.xy + v_rect.zw)) ? 0.0 : atlas(t).a; }
+// Animated colour remains live. Geometry and lighting sample the same pose as DXR.
+vec4 structureAt(vec2 t) {
+    if (v_anchor.w < 0.5) return atlas(t);
+    vec2 p = t - v_rect.xy;
+    if (any(lessThan(p,vec2(-0.5))) || any(greaterThan(p,v_rect.zw+0.5))) return vec4(0.0);
+    return textureLod(u_atlas,vec3((v_anchor.xy+p)/4096.0,v_anchor.z),0.0);
+}
+float solid(vec2 t) { return any(lessThan(t, v_rect.xy)) || any(greaterThan(t, v_rect.xy + v_rect.zw)) ? 0.0 : structureAt(t).a; }
 float over(vec2 p) { return p.y - texture(u_shape, vec3(p / v_whole.xy, v_whole.z)).b * 255.0; } // px above where that column of it touches the ground
 #ifdef SHADOW
-void main() { if (atlas(v_uv).a < 0.5 || (v_fx & 64) != 0) discard; }
+void main() { if (structureAt(v_uv).a < 0.5 || (v_fx & 64) != 0) discard; }
 #else
 void main()
 {
@@ -673,7 +684,7 @@ void main()
 		if (near_ > 0.0) {
 			for (int k = 1; k <= 6; k++) rim += 1.0 - solid(t + vec2(0.0, float(k) * 1.2));
 			rim *= near_ / 6.0;
-			float broad = min(solid(t - vec2(7.0, 0.0)), solid(t + vec2(7.0, 0.0))), n = vnoise(t * 0.8) * 0.6 + vnoise(t * 0.27) * 0.4;
+			float broad = min(solid(t - vec2(7.0, 0.0)), solid(t + vec2(7.0, 0.0))), n = vnoise(v_pic * 0.8) * 0.6 + vnoise(v_pic * 0.27) * 0.4;
 			a *= 1.0 - broad * max(smoothstep(n - 0.12, n + 0.12, rim * 0.95 - 0.08), 0.4 * rim);
 			rgb *= 1.0 - 0.45 * rim;
 		}
@@ -686,7 +697,7 @@ void main()
 	for (int k = 0; k < 8; k++) {
 		float an = float(k) * 0.7853982;
 		vec2 o = vec2(cos(an), sin(an));
-		vec4 s = atlas(t + o * 1.6), s2 = atlas(t + o * 4.0);
+		vec4 s = structureAt(t + o * 1.6), s2 = structureAt(t + o * 4.0);
 		g += o * ((s.a * 0.35 + s2.a * 0.5) * (flat_ ? 0.0 : 1.0) + dot(s.rgb + rgb * (1.0 - s.a), vec3(0.3, 0.6, 0.1)) * 1.2);
 	}
 	g *= 0.5 * u_cardp.y;
@@ -694,8 +705,9 @@ void main()
 	n = flat_ ? normalize(vec3(-g.x * 0.5, -g.y * 0.5, 1.0)) : normalize(normalize(n) + turn(vec3(-g.x, 0.0, g.y), -u_cam.w) * 0.9);
 	vec3 e = vec3(0.0);
 	if ((v_fx & 34) != 0) { // fire and magic (= glows() in record.cpp)
-		float hi = max(rgb.r, max(rgb.g, rgb.b)), lo = min(rgb.r, min(rgb.g, rgb.b));
-		e = rgb * smoothstep(0.6, 0.85, hi) * smoothstep(0.25, 0.5, hi - lo) * 1.6 * u_cardp.w * ((v_fx & 2) != 0 ? 1.0 : u_cardp.x);
+		vec3 lamp = v_anchor.w > 0.5 ? structureAt(t).rgb : rgb;
+        float hi = max(lamp.r, max(lamp.g, lamp.b)), lo = min(lamp.r, min(lamp.g, lamp.b));
+        e = lamp * smoothstep(0.6, 0.85, hi) * smoothstep(0.25, 0.5, hi - lo) * 1.6 * u_cardp.w * ((v_fx & 2) != 0 ? 1.0 : u_cardp.x);
 	}
 	if ((v_fx & 16) != 0) e = rgb * (u_nearer == 0.0 ? 0.35 : 0.08);
 	float d = step(0.5, a);

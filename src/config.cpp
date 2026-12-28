@@ -22,6 +22,7 @@ const Opt OPTS[] = {
 	I(taa, "Anti-aliasing (TAA)", "When upscaling is off or missing", 0, 1, nullptr),
 	F(sharpen, "Sharpening", nullptr, 0, 1),
 	I(smooth, "Smooth motion", "Heroes and scrolling between two of the game's steps", 0, 1, nullptr),
+	I(animation_interp, "World animation", "Adventure objects, heroes, town buildings and battle effects. Leaves the game clock unchanged.", 0, 3, "Off\0" "2x\0" "4x\0Adaptive\0"),
 	H("Camera"),
 	F(pitch, "Angle", "Degrees down", 28, 75),
 	F(fov, "Field of view", "Larger: stronger perspective", 10, 60),
