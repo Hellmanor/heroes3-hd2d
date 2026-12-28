@@ -71,6 +71,20 @@ vec2 stroke(int i, vec2 q) {
 	return hit;
 }
 
+// Track exposed ends along the motion-compensated column. Require
+// two covered texels inside the contour and two clear ones outside.
+vec2 endOffset(int i, vec2 q) {
+	vec2 hit = vec2(9,0);
+	int bits = 0;
+	for (int y = -9; y <= 9; ++y) {
+		bits = ((bits << 1) & 15) | int(pixel(i,q+vec2(0,y)).a >= 0.5);
+		float offset = float(y)-1.5;
+		if ((bits == 3 || bits == 12) && abs(offset) < abs(hit.x))
+			hit = vec2(offset, bits == 3 ? 1 : -1);
+	}
+	return hit;
+}
+
 vec4 posePixel(int i, vec2 q) {
 	vec2 f = fract(q - 0.5);
 	return pixel(i, q + smoothstep(vec2(0), vec2(1), f) - f);
@@ -126,6 +140,17 @@ void main() {
 			vec2 b = stroke(1,p+vec2(0,(1.0-phase)*d.y));
 			if (min(a.y,b.y)>0.0 && abs(a.y-b.y)<=1.0 && abs(b.x-a.x)<=4.0)
 				d.x = b.x-a.x;
+
+			// A moving tip can outrun the averaged flow. Correct only
+			// matching edge directions and fade out distant matches.
+			vec2 u = endOffset(0,p-phase*d);
+			vec2 v = endOffset(1,p+(1.0-phase)*d);
+			if (u.y*v.y > 0.0) {
+				float trust = 1.0-smoothstep(4.0,8.0,max(abs(u.x),abs(v.x)));
+				// Leave the interior alone when both ends pass well outside it.
+				trust *= 1.0-smoothstep(1.0,3.0,abs(mix(u.x,v.x,phase)));
+				d.y += trust*clamp(v.x-u.x,-6.0,6.0);
+			}
 		}
 		vec4 left = posePixel(0, p - phase*d);
 		vec4 right = posePixel(1, p + (1.0-phase)*d);
