@@ -12,6 +12,8 @@
 #include <thread>
 #include <unordered_map>
 #include <map>
+#include "era_hd.h"
+#include "map_pack.h"
 
 struct V3 { float x, y, z; };
 static V3 operator+(V3 a, V3 b) { return { a.x + b.x, a.y + b.y, a.z + b.z }; }
@@ -402,7 +404,8 @@ void hd_upload(const World& f)
 	bool reset;
 	scene_uploads(up, sh, reset);
 	if (reset || f.town) creature::reset();
-	if (reset) s_pics.clear(), s_tagged.clear();
+	if (reset) map_pack::reset(), s_pics.clear(), s_tagged.clear();
+	if (era_loaded()) for (auto& u : up) map_pack::upload(u);
 	for (auto& u : up) add_pic(u), glTextureSubImage3D(t_atlas, 0, u.u, u.v, u.layer, u.w, u.h, 1, GL_RGBA, GL_UNSIGNED_BYTE, u.px.data()); // (alpha is 0 or 1: premultiplied as they are)
 	for (auto& s : sh) s_shapes[s.first] = s.second, glTextureSubImage3D(t_shape, 0, 0, 0, s.first, SHAPE, SHAPE, 1, GL_RGB, GL_UNSIGNED_BYTE, s.second.d);
 	if (f.town) town_upload(f, now());
@@ -683,6 +686,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		const float W = shaped ? s_shapes[s.shape].w : 32, H = shaped ? s_shapes[s.shape].h : 32;
 		in[i] = { { X, Y, (float)s.ox, (float)s.oy }, { (float)s.w, (float)s.h, W, H }, { (float)s.u, (float)s.v, (float)s.layer, shaped ? (float)s.shape : -1.f }, { mx, my, (float)s.fx, fresh },
 			{ AX, AY, s.scale ? s.scale : 1.f, s.turn }, { (s.line & 255) / 255.f, (s.line >> 8 & 255) / 255.f, (s.line >> 16 & 255) / 255.f, (s.line >> 24) / 255.f } };
+		if (!fight && !town && s.type != 54 && s.type != 0x22 && map_pack::atlas) map_pack::apply(in[i]);
 		if (s.baseLayer) {
             auto& base = in[i].base;
             base[0] = s.baseU; base[1] = s.baseV; base[2] = s.baseLayer-1; base[3] = 1;
@@ -803,6 +807,10 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 			for (int pass = 0; pass < 2; ++pass) for (int i = 0; i < nd + nc; ++i) {
 				if ((b.spr[i].type == 54) != (pass == 0)) continue;
 				creature::pose(b.spr[i], raster[i], b.t, now, t_atlas);
+				if (map_pack::atlas && b.spr[i].type != 54 && b.spr[i].type != 0x22) {
+					std::fill_n(raster[i].detail, 4, 0.f);
+					map_pack::apply(raster[i]);
+				}
 				if (g_test && pass == 0 && raster[i].c[2] < 0) LOGONCE("Map creature interpolated, uid %x", b.spr[i].uid);
 			}
 			if (g_test) for (int i = 0; i < nd + nc; ++i) if (raster[i].c[2] < 0) { LOGONCE("World sprite interpolated, uid %x", b.spr[i].uid); break; }
@@ -875,7 +883,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		creature::bind();
 		glUniformMatrix4fv(L(p_cshadow, "u_lmat"), 1, GL_FALSE, s_lworld);
 		glUniform1i(L(p_cshadow, "u_base"), nd);
-		glBindTextureUnit(8, t_atlas), glBindTextureUnit(9, t_shape);
+		glBindTextureUnit(15, map_pack::atlas), glBindTextureUnit(8, t_atlas), glBindTextureUnit(9, t_shape);
 		for (int m = 2; m < 4 && nc > 0; m++) glUniform1i(L(p_cshadow, "u_mode"), m), glDrawArraysInstanced(GL_TRIANGLES, 0, 864, nc);
 		}
 		if (fight || town) {
@@ -998,7 +1006,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	creature::bind();
 	glUniform1f(L(p_card, "u_nearer"), fight ? 10.f : 0.f);
 	glUniform4f(L(p_card, "u_cardp"), night, h.relief, h.contact, h.lights > 0 ? 1.f : 0.f);
-	glBindTextureUnit(8, t_atlas), glBindTextureUnit(9, t_shape), glBindTextureUnit(12, t_tags);
+	glBindTextureUnit(15, map_pack::atlas), glBindTextureUnit(8, t_atlas), glBindTextureUnit(9, t_shape), glBindTextureUnit(12, t_tags);
 	glBindVertexArray(s_vao);
 	auto cards = [&](int mode, int base, int n, int verts) {
 		glUniform1i(L(p_card, "u_mode"), mode), glUniform1i(L(p_card, "u_base"), base);

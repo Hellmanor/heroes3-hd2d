@@ -520,7 +520,7 @@ void main()
 
 // sprites: each a sheet of small squares that follows the thing's depth (record.cpp, make_shape)
 static const char* CARD_VS = R"(
-struct Inst { vec4 a, b, c, d, e, f, anchor; };
+struct Inst { vec4 a, b, c, d, e, f, anchor, detail; };
 layout(std430, binding = 0) readonly buffer Insts { Inst u_inst[]; };
 layout(binding = 9) uniform sampler2DArray u_shape; // SHAPE x SHAPE: front, back, where it touches the ground: px north of the picture's lower edge
 uniform int u_base, u_mode;  // 0 what lies on the ground, 1 what stands, 2 its front and 3 its back as casters, 4 contact shadows, 5 seen through a wall, 6 upside down in the water
@@ -529,7 +529,7 @@ uniform float u_tall;        // a pixel of height, on the screen
 uniform float u_nearer;      // battles: before what is this much closer, or it would be cut by the ground
 uniform vec4 u_peye, u_pcam; // the camera of the last picture
 noperspective out vec2 v_uv; // atlas texels
-flat out vec4 v_c, v_rect, v_anchor;
+flat out vec4 v_c, v_rect, v_anchor, v_detail;
 flat out int v_fx;
 flat out vec4 v_line;
 out vec3 v_view, v_n;
@@ -572,6 +572,7 @@ void main()
 	if ((u_mode == 2 || u_mode == 3) && (fx & 16) != 0) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; } // (a battlefield's painted background throws no shadow)
 	bool flip = (fx & 128) != 0;
 	v_anchor = s.anchor;
+	v_detail = s.detail;
 	v_c = s.c, v_rect = vec4(s.c.xy, s.b.xy), v_q = q * 2.0 - 1.0, v_fx = fx, v_line = s.f, v_lift = s.e.w;
 	vec2 full = s.a.zw + vec2(q.x, 1.0 - q.y) * s.b.xy; // from the left, from below
 	vec2 at_ = vec2(s.a.x + (flip ? s.b.z - full.x : full.x), full.y) - vec2(s.e.x, s.a.y - s.e.y); // from its foot
@@ -625,7 +626,8 @@ void main()
 static const char* CARD_ART = R"(
 layout(binding = 8) uniform sampler2DArray u_atlas;
 layout(binding = 11) uniform sampler2DArray u_pose;
-flat in vec4 v_c, v_anchor;
+flat in vec4 v_c, v_anchor, v_detail;
+layout(binding=15) uniform sampler2D u_mapHD;
 flat in vec4 v_rect;
 vec4 ART(ivec2 p) {
 	// Map atlas entries have only one transparent pixel of padding.
@@ -704,6 +706,11 @@ void main()
 		vec4 mean = 0.25*(atlas(t+vec2(1,0))+atlas(t-vec2(1,0))+
 		                  atlas(t+vec2(0,1))+atlas(t-vec2(0,1)));
 		if (mean.a > 0.99) c.rgb = clamp(c.rgb + clamp((c.rgb-mean.rgb)*0.28,-0.05,0.05),0.0,c.a);
+	}
+	// Generated poses have their own colours and a union crop, not the target frame UVs.
+	if (v_c.z >= 0.0 && v_detail.z == 0.0 && v_detail.w <= -4.0 && mag < 1.0) {
+		vec4 hd = textureLod(u_mapHD,(v_detail.xy - (t-v_rect.xy)*v_detail.w)/4096.0,0.0);
+		c.rgb = mix(c.rgb,hd.rgb*c.a,smoothstep(.35,.95,hd.a)*(1.-smoothstep(.65,1.,mag)));
 	}
 	if (mag > 1.3) { // made smaller: the average of what a pixel covers
 		vec2 a = dFdx(v_uv) * 0.25, b = dFdy(v_uv) * 0.25;
